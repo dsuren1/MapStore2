@@ -53,6 +53,28 @@
       "descriptionAdmin": "Bitte wenden Sie sich an den Administrator"
     },
     "autorefresh": {
+      "selector": "Intervall für die automatische Aktualisierung der Ebenen festlegen",
+      "label": {
+        "default": "Automatische Aktualisierung aktivieren",
+        "lastUpdated": "Letzte Aktualisierung",
+        "refreshNow": "Jetzt aktualisieren",
+        "paused": "Während der Bearbeitung pausiert",
+        "addLayer": "Automatische Aktualisierung - Ebenenkonfiguration",
+        "addLayerPlaceholder": "Auswählen...",
+        "removeLayer": "Ebene entfernen",
+        "layersSummary": "Ebenen werden automatisch aktualisiert",
+        "noLayers": "Keine gefunden",
+        "informations": "Welche Ebenen konfiguriert sind",
+        "add": {
+          "clearValueText": "Wert löschen",
+          "noResultsText": "Keine Ebenen gefunden",
+          "placeholder": "Ebene auswählen..."
+        },
+        "filter": {
+          "placeholder": "Ebenen filtern...",
+          "clearFilter": "Filter löschen"
+        }
+      },
       "of": "of",
       "updating": "Lade...",
       "layers": "layers"
@@ -87,6 +109,9 @@
       "windowTitle": "Ebenen Eigenschaften",
       "title": "Titel",
       "name": "Name",
+      "url": "URL",
+      "typeName": "TypeName",
+      "wfsLinkedService": "Verknüpfter WFS-Dienst",
       "group": "Gruppe",
       "description": "Beschreibung",
       "general": "Generell",
@@ -102,6 +127,15 @@
       "coalesceExclude": {
         "label": "Von kombinierten Anfragen ausschließen",
         "tooltip": "Hält diese Ebene aus kombinierten WMS-Anfragen heraus, sodass sie immer einzeln angefordert wird. Ohne Wirkung, solange kombinierte Anfragen für die Karte deaktiviert sind."
+      },
+      "ncwmsTimeSeries": {
+        "label": "Zeitreihe",
+        "tooltip": "Steuert, ob diese WMS-Ebene mit ncWMS GetTimeSeries abgefragt werden kann. Die automatische Erkennung prüft die WMS-Serverfähigkeit für zeiterweiterte Ebenen einmalig.",
+        "modes": {
+          "auto": "Automatisch erkennen",
+          "enabled": "Aktiviert",
+          "disabled": "Deaktiviert"
+        }
       },
       "styleCustom": "Stil \"{value}\" nutzen",
       "styleListLoadError": "Es gab einen Fehler beim Laden der Liste von Stilen",
@@ -120,6 +154,10 @@
       "noIdentifyView": "Keine Identify-Ansicht konfiguriert, es wird das Format aus den Karteneinstellungen verwendet.",
       "disableIdentify": "Identifizierung deaktivieren",
       "addIdentifyView": "Neue Identifikationsansicht hinzufügen",
+      "htmlFrame": "Als eigene Seite anzeigen",
+      "htmlFrameTheme": "MapStore-Design anwenden",
+      "htmlFrameThemeHelp": "Die separate Seite erhält die MapStore-Stile nicht. Aktivieren Sie diese Option, wenn die Seite diese benötigt, zum Beispiel für Schaltflächen, Symbole oder Tabellen mit MapStore-Klassen, um das gleiche Erscheinungsbild wie MapStore beizubehalten.",
+      "htmlFrameHelp": "Zeigt die Seite so an, wie der Server sie sendet, mit ihren Stilen und Skripten. Die Seite läuft getrennt von der Karte und kann nicht mit ihr interagieren.",
       "featureInfoFormatLbl": "Antwortformat festlegen",
       "featureInfoRequestOptions": {
         "title": "Anfrageoptionen",
@@ -127,7 +165,7 @@
         "maxItems": "Anzahl der Features",
         "maxItemsTooltip": "Maximale Anzahl von Features, die von einer Identify-Anfrage zurückgegeben werden. Der Standardwert ist 10.",
         "buffer": "Puffer (px)",
-        "bufferTooltip": "GeoServer-Anbieterparameter, der den Identify-Suchradius um den angeklickten Punkt erweitert, gemessen in Bildschirmpixeln."
+        "bufferTooltip": "Erweitert den Identify-Suchradius um den angeklickten Punkt, gemessen in Bildschirmpixeln. Verfügbar für GeoServer-Layer und QGIS-Server-Layer."
       },
       "guideText": "In der URL des Bildes können Sie Platzhalter wie $\\{properties.YOUR_ATTRIBUTE\\} verwenden, um die URL abhängig von den Feature-Attributen parametrisch zu machen. Es unterstützt sowohl URLs als auch „Data URI“, die in Base64 codiert sind",
       "imageNotFound": "Für die korrekte Darstellung dieses Bildes ist möglicherweise eine Feature-Info-Anfrage erforderlich",
@@ -186,6 +224,7 @@
       "serverType": "Servertyp",
       "formatError": "Es war nicht möglich, Format und Informationsblattformat vom konfigurierten Dienst abzurufen. Wahrscheinlich verwenden Sie einen No-Vendor-Dienst und dieser wird nicht unterstützt (z. B. GeoNetwork).",
       "serverTypeOption": {
+        "qgis": "QGIS Server",
         "noVendor": "No Vendor",
         "geoserver": "GeoServer"
       },
@@ -262,9 +301,20 @@
         "right": "Rechts",
         "left": "Links",
         "bottom": "Unten",
-        "top": "Oben",
-        "editLayerName": "Ebenennamen bearbeiten",
-        "confirmLayerName": "Bestätigen Sie die Änderung des Ebenennamens"
+        "top": "Oben"
+      },
+      "sourceField": {
+        "edit": "Wert bearbeiten",
+        "confirm": "Wert bestätigen",
+        "required": "Ein Wert ist erforderlich",
+        "requiredUrl": "Die Dienst-URL ist erforderlich, um diesen Wert zu validieren",
+        "requiredName": "Der Ebenenname ist erforderlich, um diesen Wert zu validieren",
+        "requiredSearchUrl": "Die WFS-Dienst-URL ist erforderlich, um diesen Wert zu validieren",
+        "requiredSearchTypeName": "Der WFS-TypeName ist erforderlich, um diesen Wert zu validieren",
+        "service": "Der Dienst ist unter dieser URL nicht erreichbar. Korrigieren Sie die URL oder bestätigen Sie erneut, um diesen Wert beizubehalten",
+        "notFound": "Die Ebene wurde in diesem Dienst nicht gefunden. Prüfen Sie den Namen und die URL oder bestätigen Sie erneut, um diesen Wert beizubehalten",
+        "load": "Die Ebene konnte nicht geladen werden, zum Beispiel weil der Stil nicht kompatibel ist. Korrigieren Sie die Werte oder bestätigen Sie, um sie beizubehalten",
+        "generic": "Die Validierung ist fehlgeschlagen. Prüfen Sie den Namen und die URL oder bestätigen Sie erneut, um diesen Wert beizubehalten"
       },
       "legendOptions": {
         "title": "Legende",
@@ -366,11 +416,30 @@
       "tooltipDeactivate": "Beenden Sie den 3D-Modus",
       "tooltipActivate": "Starten Sie den 3D-Modus"
     },
-    "cookie": {
-      "info": "Diese Webseite verwendet Cookies damit Sie diese einwandfrei nutzen können. Wir gehen davon aus, dass sie damit einverstanden sind, andernfalls können Sie die Webseite verlassen.",
-      "moreDetailsButton": "Mehr Details",
-      "leave": "Verlassen",
-      "accept": "Annehmen"
+    "privacySettings": {
+      "title": "Datenschutzeinstellungen",
+      "settings": "Datenschutzeinstellungen",
+      "necessary": "Funktional und notwendig",
+      "always": "Immer aktiv",
+      "functional": "Optionale Funktionen",
+      "statistics": "Statistik",
+      "marketing": "Marketing",
+      "unused": "Nicht verwendet",
+      "reject": "Alle ablehnen",
+      "accept": "Alle akzeptieren",
+      "close": "Schließen",
+      "baseline": "Diese Konfiguration verwendet nur notwendige technische Mittel, für die keine Einwilligung erforderlich ist. Das Schließen dieses Hinweises ist keine Einwilligung.",
+      "optional": "Optionale Mittel bleiben deaktiviert, bis Sie eine Wahl treffen. Sie können sie ablehnen und MapStore weiter verwenden.",
+      "required": "Authentifizierung bei der Anmeldung, Sicherheit und Speicherung Ihrer Datenschutzeinstellungen. Zwecke und Dauer finden Sie in der Cookie-Richtlinie.",
+      "status": "Sie können Ihre Einwilligung jederzeit über die Datenschutzeinstellungen (Symbol eines Schilds mit einer Person) ändern oder widerrufen. Der Widerruf beendet registrierte Integrationen; bereits gesendete Daten oder Cookies Dritter werden dadurch nicht entfernt.",
+      "storageError": "Ihre Auswahl konnte nicht gespeichert werden. Optionale Mittel bleiben deaktiviert. Prüfen Sie den Browserspeicher und versuchen Sie es erneut.",
+      "fixture": "LOKALE TESTUMGEBUNG: synthetische optionale Mittel, nicht in Vanilla enthalten.",
+      "templateWarning": "Die Richtlinienseiten müssen noch konfiguriert werden! Die aktuellen Seiten sind noch die Vorlagen von MapStore: Der Betreiber dieser Installation hat noch keine eigenen Seiten konfiguriert.",
+      "templateWarningLink": "So werden sie konfiguriert",
+      "policies": "Richtlinien",
+      "cookie": "Cookie-Richtlinie",
+      "privacy": "Datenschutzerklärung",
+      "terms": "Nutzungsbedingungen"
     },
     "background": "Hintergrund",
     "language": "Sprache",
@@ -1034,7 +1103,20 @@
       "tooltipSlopeStart": "Klicken Sie einmal, um 3 Punkte zu zeichnen, die eine Dreiecksfläche darstellen.\nDer Neigungswert wird basierend auf der gezeichneten Dreiecksfläche berechnet",
       "altitude": "Höhe",
       "latitude": "Lat",
-      "longitude": "Lon"
+      "longitude": "Lon",
+      "measurementsLayerTitle": "Messungen",
+      "styleRules": {
+        "geodesicMeasurement": "Geodätische Messung",
+        "linearMeasurement": "Lineare Messung",
+        "angleMeasurement": "Winkelmessung",
+        "slopeMeasurement": "Neigungsmessung",
+        "areaMeasurement": "Flächenmessung",
+        "startPosition": "Startposition",
+        "endPosition": "Endposition",
+        "centerPosition": "Mittelpunktposition",
+        "segmentLabels": "Segmentbeschriftungen",
+        "measurementLabel": "Messbeschriftung"
+      }
     },
     "search": {
       "layerMustBeVisible": "Die Zielebene ist inaktiv",
@@ -1092,6 +1174,9 @@
       "s_layer": "Ebenen",
       "s_attributes": "Attribute",
       "s_sort": "Sortiere nach",
+      "s_request_crs": "Anfrage-CRS",
+      "s_request_crs_info": "Wählen Sie das CRS für die Anfrage der Suchgeometrie. EPSG:4326 ist der Standard. Das Karten-CRS folgt der aktiven Kartenprojektion und aktualisiert die ausgewählte Geometrie bei einem Wechsel. Schlägt die Anfrage fehl, bleibt die bisherige Geometrie erhalten. Ein festes CRS bleibt bei einem Wechsel der Kartenprojektion unverändert. Die Liste enthält die in MapStore registrierten Projektionen.",
+      "s_map_crs": "Karten-CRS",
       "s_max_features": "Max. Objekte",
       "s_max_zoom": "Max. Zoomstufe",
       "s_wfs_props_label": "WFS-Dienst-Eigenschaften",
@@ -1103,6 +1188,7 @@
       "serviceslistempty": "Keine benutzerdefinierten Services definiert",
       "service_missing": "{serviceType} dienst ist nicht konfiguriert",
       "generic_error": "Bei der Suche ist ein Fehler aufgetreten. Fehlerdetails: {message}",
+      "services_error": "Bei der Suche in den Diensten sind einige Fehler aufgetreten: {message}",
       "showGFI": "GFI anzeigen",
       "errors": {
         "nonQueriableLayers": "Der in der URL angegebene Layer ist nicht abfragbar oder in der Karte nicht sichtbar.",
@@ -1355,6 +1441,7 @@
         }
       },
       "spatialfilter": {
+        "notAvailable": "Die räumliche Filterung ist für diese Ebene nicht verfügbar.",
         "filterType": "Filtertyp",
         "geometric_operation": "Geometrische Operation",
         "spatial_filter_header": "Interessensgebiet",
@@ -1853,6 +1940,12 @@
       "addToMap": "Zur Karte hinzufügen",
       "getWMSLink": "WMS Link erhalten",
       "error": "Beim Laden der Daten ist ein Fehler aufgetreten",
+      "errors": {
+        "unauthorized": "Für den Zugriff auf den Katalogdienst ist eine Authentifizierung erforderlich (HTTP 401).",
+        "forbidden": "Der Zugriff auf den Katalogdienst wurde verweigert (HTTP 403). Überprüfen Sie Ihre Berechtigungen.",
+        "http": "Die Anfrage an den Katalogdienst ist fehlgeschlagen (HTTP {status}).",
+        "serviceUnavailable": "Der Katalogdienst konnte nicht erreicht werden. Möglicherweise wurde die Anfrage blockiert."
+      },
       "pageInfo": "Resultat {start}-{end} von {total}",
       "resultInfo": "{total, plural, =0 {Keine Gegenstände} =1 {{total} von {total} stimmt überein} other {{start}-{end} von {total}}}",
       "pageInfoInfinite": "{total, plural, =undefined {} =0 {Keine Ergebnisse} =1 {{total} von {total} stimmt überein} other {Geladen {loaded} von {total} übereinstimmend}",
@@ -1872,6 +1965,7 @@
       "reset": "Zurücksetzen",
       "options": "Optionen",
       "srs_not_allowed": "Das Koordinatensystem der Karte wird von dieser Anwendung nicht unterstützt",
+      "cog_crs_not_identified": "Das Koordinatenreferenzsystem der COG-Datei kann nicht anhand eines Codes identifiziert werden, Der Layer kann nicht hinzugefügt werden",
       "add": "Hinzufügen",
       "service": "Service",
       "servicePlaceholder": "Geben Sie einen Service ein",
@@ -1889,6 +1983,7 @@
         "model": "z.B. https://mydomain.com/filename.ifc",
         "arcgis": "z.B. https://mydomain.com/arcgis/rest/services",
         "flatgeobuf": "e.g. https://mydomain.com/filename.fgb",
+        "geojson": "z.B. https://mydomain.com/filename.geojson",
         "geonode": "e.g https://mydomaingeonode.com"
       },
       "type": "Typ",
@@ -1924,6 +2019,7 @@
         "errorTitle": "Error",
         "errorSearchingRecords": "Einige Datensätze wurden nicht gefunden: {records} . Bitte überprüfen Sie die URL des Abfrageparameters",
         "warningAddCatalogService": "Geben Sie eine gültige URL und einen Titel ein",
+        "invalidGeoJSON": "Die angegebene URL enthält keine gültigen GeoJSON-Daten",
         "addCatalogService": "Service wurde korrekt hinzugefügt",
         "duplicatedServiceTitle": "Ein Service mit diesem Titel existiert bereits, bitte ändere den Titel",
         "serviceDeletedCorrectly": "Der Service wurde korrekt gelöscht",
@@ -2106,6 +2202,7 @@
       "single": "Single Band"
     },
     "featuregrid": {
+      "errorQuery": "Der Dienst hat die Anfrage der Attributtabelle abgelehnt",
       "columns": "Spalten",
       "header": "Suchresultate",
       "tools": "Werkzeugpalette",
@@ -2239,6 +2336,9 @@
       "title": "Daten exportieren",
       "service": "Service",
       "downloadMode": "Export modus",
+      "visibleGranuleInfo": "Es wird nur das aktuell in der Karte sichtbare Granule heruntergeladen",
+      "timeAttributeInfo": "Wählen Sie das Attribut aus, das die Zeitinformationen in Ihren Daten darstellt. Dieses Attribut wird verwendet, um Features nach einer bestimmten Zeit oder einem bestimmten Zeitbereich zu filtern.",
+      "timeAttribute": "Zeitattribut",
       "format": "Dateiformat",
       "srs": "Räumliches Bezugssystem",
       "export": "Export",
@@ -3295,6 +3395,7 @@
       "disableRange": "Zeitbereich deaktivieren",
       "enablePlayBack": "Aktivieren Sie die Wiedergabesteuerung",
       "disablePlayBack": "Deaktivieren Sie die Wiedergabesteuerung",
+      "hiddenGuideLayerWarning": "Die Führungslayer ist im Inhaltsverzeichnis und auf der Karte ausgeblendet, steuert aber weiterhin das Einrasten der Zeitleiste.",
       "expand": "Erweitern Sie den Zeitschieberegler",
       "collapse": "Schieberegler für die Zeitspanne reduzieren",
       "reset": {
@@ -3307,6 +3408,10 @@
         "tooltip": "Klicken Sie hier, um es erneut zu erweitern"
       },
       "errors": {
+        "invalidDateTitle": "Ungültiges Datum oder ungültige Uhrzeit",
+        "invalidDateMessage": "Geben Sie ein vollständiges, gültiges Datum und eine vollständige, gültige Uhrzeit ein.",
+        "invalidStartDate": "Das Startdatum muss vor dem Enddatum liegen.",
+        "invalidEndDate": "Das Enddatum muss nach dem Startdatum liegen.",
         "multidim_error_title": "Der Backend-Service reagiert nicht",
         "multidim_error_message": "Die erforderlichen Dienste für die mehrdimensionale Unterstützung reagieren nicht. Bitte versuchen Sie es später erneut oder wenden Sie sich an den Administrator."
       }
@@ -3991,6 +4096,10 @@
         "description": "Ermöglicht die Auswahl von Zeitpunkten und -Schnitten für Daten mit Zeitdimension",
         "title": "Zeitleiste"
       },
+      "TimeSeries": {
+        "description": "Zeitreihen an angeklickten Kartenpositionen über GeoServer ncWMS GetTimeSeries abfragen und Ergebnisse in einem Plotly-Diagramm mit CSV/PNG-Export visualisieren",
+        "title": "Zeitreihe"
+      },
       "Tutorial": {
         "description": "Fügt eine Einführung hinzu, um die verschiedenen Funktionen zu erklären",
         "title": "Einführung"
@@ -4059,6 +4168,10 @@
       "Isochrone": {
         "description": "Dieses Plugin ermöglicht die Berechnung von Isochronen und Isodistanzen",
         "title": "Isochrone"
+      },
+      "AutoRefresh": {
+        "description": "Mit diesem Plugin lässt sich ein Zeitintervall für die automatische Aktualisierung von Ebenen festlegen.",
+        "title": "Auto Refresh"
       }
     },
     "contextCreator": {
@@ -4862,6 +4975,9 @@
       "filter": "Filter",
       "filters": "Filter",
       "view": "Anzeigen",
+      "cardLayoutGrid": "Gitter",
+      "cardLayoutList": "Liste",
+      "cardLayoutTable": "Tabelle",
       "resourcesFound": "{count, plural, =0 {0 Ressourcen gefunden} =1 {1 Ressource gefunden} other {# Ressourcen gefunden}}",
       "unadvertised": "Ressource wird nicht beworben. Sie ist aus dem Katalog und den Suchergebnissen ausgeblendet",
       "mapUsesContext": "Diese Karte verwendet den Kontext: {contextName}",
@@ -5130,6 +5246,33 @@
         "description": "Sie haben vorhandene Isochrone-Daten. Das Schließen des Panels löscht alle aktuellen Laufdaten. Sind Sie sicher, dass Sie fortfahren möchten?",
         "confirm": "Bestätigen",
         "cancel": "Abbrechen"
+      }
+    },
+    "wfsVersion": {
+      "label": "WFS-Version",
+      "detect": "Vom Dienst ermitteln"
+    },
+    "timeSeries": {
+      "title": "Zeitreihe",
+      "tooltip": "Zeitreihe abrufen",
+      "noSupportedLayers": "Keine aktiven WMS-Ebenen mit Zeitdimension unterstützen GetTimeSeries",
+      "layerLabel": "Ebenen",
+      "clickHint": "Klicken Sie auf die Karte, um die Zeitreihe für \"{layerTitle}\" abzufragen.",
+      "allNodata": "Alle Zeitpunkte an dieser Position lieferten keine Daten (nodata).",
+      "noDataInRange": "Für den ausgewählten Zeitraum wurden keine Beobachtungen zurückgegeben.",
+      "meta": {
+        "coordinates": "Koordinaten",
+        "observations": "Beobachtungen",
+        "timeParam": "Zeit",
+        "startTime": "Startzeit",
+        "endTime": "Endzeit"
+      },
+      "download": "Herunterladen",
+      "downloadTooltip": "Als CSV herunterladen",
+      "errors": {
+        "noSupportedLayer": "Keine unterstützte WMS-Zeitreihenebene ausgewählt.",
+        "missingTimeRange": "Die ausgewählte Ebene stellt keinen Zeitbereich über Capabilities oder die Zeitleiste bereit.",
+        "loadingError": "Fehler beim Abfragen von ncWMS GetTimeSeries."
       }
     }
   }

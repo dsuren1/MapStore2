@@ -22,7 +22,7 @@ import PropTypes from 'prop-types';
 import { v1 as uuid } from 'uuid';
 import axios from '../../../libs/ajax';
 import {isSimpleGeomType, getSimpleGeomType} from '../../../utils/MapUtils';
-import {reprojectGeoJson, calculateDistance, reproject} from '../../../utils/CoordinatesUtils';
+import {reprojectGeoJson, calculateDistance, reproject, calculateCircleSegments} from '../../../utils/CoordinatesUtils';
 import {createStylesAsync} from '../../../utils/VectorStyleUtils';
 import {transformPolygonToCircle} from '../../../utils/openlayers/DrawSupportUtils';
 import {isCompletePolygon} from '../../../plugins/Annotations/utils/AnnotationsUtils';
@@ -52,6 +52,7 @@ import {fromCircle, circular} from 'ol/geom/Polygon';
 import {Snap} from "ol/interaction";
 import {bbox, all} from "ol/loadingstrategy";
 import {getFeatureURL} from "../../../api/WFS";
+import { getSearchUrl, getWFSLayerName, getWFSVersion } from '../../../utils/LayersUtils';
 
 const geojsonFormat = new GeoJSON();
 
@@ -179,13 +180,19 @@ export default class DrawSupport extends React.Component {
 
     getWMSSnapSource = (snappingLayerInstance, snapConfig) => {
         const isLoading = this.props.toggleSnappingIsLoading;
-        if (this?.snapMetadata?.id !== snappingLayerInstance.id) {
+        const url = getSearchUrl(snappingLayerInstance);
+        const typeName = getWFSLayerName(snappingLayerInstance);
+        const version = getWFSVersion(snappingLayerInstance) || '1.1.0';
+        if (this?.snapMetadata?.id !== snappingLayerInstance.id
+            || this?.snapMetadata?.url !== url
+            || this?.snapMetadata?.typeName !== typeName
+            || this?.snapMetadata?.version !== version) {
             const source = new VectorSource({
                 format: new GeoJSON(),
                 loader: function(extent, resolution, projection) {
                     const proj = projection.getCode();
-                    const url = getFeatureURL(snappingLayerInstance.search.url, snappingLayerInstance.name, {
-                        version: '1.1.0',
+                    const featureUrl = getFeatureURL(url, typeName, {
+                        version,
                         outputFormat: 'application/json',
                         srsname: proj,
                         bbox: extent.join(',') + ',' + proj,
@@ -196,7 +203,7 @@ export default class DrawSupport extends React.Component {
                         source.removeLoadedExtent(extent);
                         err && console.warn(err);
                     };
-                    axios.get(url)
+                    axios.get(featureUrl)
                         .then(res => {
                             isLoading();
                             if (res.status === 200) {
@@ -214,6 +221,9 @@ export default class DrawSupport extends React.Component {
             });
             this.snapMetadata = {
                 id: snappingLayerInstance.id,
+                url,
+                typeName,
+                version,
                 source
             };
         }
@@ -569,7 +579,7 @@ export default class DrawSupport extends React.Component {
                             return this.reprojectCoordinatesToWGS84(coordinate, projection);
                         });
                         radius = calculateDistance(wgs84Coordinates, 'haversine');
-                        coordinates = circular(wgs84Coordinates[0], radius).clone().transform('EPSG:4326', projection).getCoordinates();
+                        coordinates = circular(wgs84Coordinates[0], radius, calculateCircleSegments(radius)).clone().transform('EPSG:4326', projection).getCoordinates();
                     } else {
                         radius = drawnGeom.getRadius();
                         center = drawnGeom.getCenter();
@@ -873,7 +883,7 @@ export default class DrawSupport extends React.Component {
                         return this.reprojectCoordinatesToWGS84(coordinate, projection);
                     });
                     let radius = calculateDistance(wgs84Coordinates, 'haversine');
-                    let coords = circular(wgs84Coordinates[0], radius).clone().transform('EPSG:4326', projection).getCoordinates();
+                    let coords = circular(wgs84Coordinates[0], radius, calculateCircleSegments(radius)).clone().transform('EPSG:4326', projection).getCoordinates();
                     geom.setCoordinates(coords);
                     return geom;
                 };
@@ -1034,7 +1044,7 @@ export default class DrawSupport extends React.Component {
                         const wgs84Coordinates = [[...center]].map((coordinate) => {
                             return this.reprojectCoordinatesToWGS84(coordinate, projection);
                         });
-                        coords = circular(wgs84Coordinates[0], radius).clone().transform('EPSG:4326', projection).getCoordinates();
+                        coords = circular(wgs84Coordinates[0], radius, calculateCircleSegments(radius)).clone().transform('EPSG:4326', projection).getCoordinates();
                     }
                     olFt = this.getNewFeature(newDrawMethod, coords);
                     // TODO verify center is projected in 4326 and is an array
@@ -1240,7 +1250,10 @@ export default class DrawSupport extends React.Component {
         !snappingLayerExists && !!this.snapInteraction && this.removeSnapInteraction();
         if (!!this.snapInteraction) {
             const snappingConfigChanged = this.props.snapConfig !== newProps.snapConfig;
-            const snappingLayerChanged = this.props.snappingLayerInstance?.id !== newProps.snappingLayerInstance?.id;
+            const snappingLayerChanged = this.props.snappingLayerInstance?.id !== newProps.snappingLayerInstance?.id
+                || getSearchUrl(this.props.snappingLayerInstance) !== getSearchUrl(newProps.snappingLayerInstance)
+                || getWFSLayerName(this.props.snappingLayerInstance) !== getWFSLayerName(newProps.snappingLayerInstance)
+                || getWFSVersion(this.props.snappingLayerInstance) !== getWFSVersion(newProps.snappingLayerInstance);
             const snappingToggledOff = !newProps.snapping && this.props.snapping;
             const snappingToggledOn = newProps.snapping && !this.props.snapping;
             if (snappingToggledOn) {
@@ -1588,8 +1601,8 @@ export default class DrawSupport extends React.Component {
             // TODO simplify, too much use of elvis operator
             geometry = isCircle ?
                 options.geodesic ?
-                    circular(this.reprojectCoordinatesToWGS84([correctCenter.x, correctCenter.y], projection), radius, 100).clone().transform('EPSG:4326', projection)
-                    : fromCircle(new Circle([correctCenter.x, correctCenter.y], radius), 100)
+                    circular(this.reprojectCoordinatesToWGS84([correctCenter.x, correctCenter.y], projection), radius, calculateCircleSegments(radius)).clone().transform('EPSG:4326', projection)
+                    : fromCircle(new Circle([correctCenter.x, correctCenter.y], radius), calculateCircleSegments(radius))
                 : new Polygon(coordinates && isArray(coordinates[0]) ? coordinates : []);
 
             // store geodesic center
@@ -1630,11 +1643,11 @@ export default class DrawSupport extends React.Component {
      * @param {number} npoints number of sides
      * @return {Polygon} the polygon which approximate the circle
     */
-    polygonFromCircle = (center, radius, npoints = 100) => {
+    polygonFromCircle = (center, radius, npoints = calculateCircleSegments(radius)) => {
         return fromCircle(new Circle(center, radius), npoints);
     }
 
-    polygonCoordsFromCircle = (center, radius, npoints = 100) => {
+    polygonCoordsFromCircle = (center, radius, npoints = calculateCircleSegments(radius)) => {
         return this.polygonFromCircle(center, radius, npoints).getCoordinates();
     }
     /**

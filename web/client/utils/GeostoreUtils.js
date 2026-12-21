@@ -10,6 +10,7 @@ import { isEmpty, isEqual, omit, isArray, isObject, isString, castArray, some } 
 import merge from 'lodash/fp/merge';
 import { v1 as uuid } from 'uuid';
 import MapUtils from './MapUtils';
+import { stripWidgetLayerVersions } from './LayerRefreshUtils';
 
 // ******************************************
 //              RESOURCE UTILS
@@ -81,7 +82,8 @@ const resourceTypes = {
  * @private
  */
 export const getGeostoreResourceTypesInfo = (resource, context) => {
-    const thumbnailUrl = parseNODATA(resource?.attributes?.thumbnail);
+    const thumbnail = parseNODATA(resource?.attributes?.thumbnail);
+    const thumbnailUrl = thumbnail ? decodeURIComponent(thumbnail) : thumbnail;
     const title = resource?.name || '';
     const { icon, formatViewerPath } = resourceTypes[resource?.category?.name] || {};
     const viewerPath = resource?.id && formatViewerPath ? formatViewerPath(resource, context) : undefined;
@@ -293,9 +295,14 @@ export const compareDashboardDataChanges = (currentDashboardData, initialDashboa
         return false;
     }
 
-    const originalWidgets = initialDashboardData?.widgets || [];
+    if ((currentDashboardData.autoRefresh?.enabled === true) !== (initialDashboardData.autoRefresh?.enabled === true)) {
+        return true;
+    }
+
+    const originalWidgets = (initialDashboardData?.widgets || []).map(stripWidgetLayerVersions);
     const originalLayouts = initialDashboardData?.layouts || [];
-    const widgets = currentDashboardData?.widgets || [];
+    const currentWidgets = currentDashboardData?.widgets || [];
+    const widgets = (Array.isArray(currentWidgets) ? currentWidgets : Object.values(currentWidgets)).map(stripWidgetLayerVersions);
     const layouts = currentDashboardData?.layouts || [];
 
     // Layouts that have a dashboard link

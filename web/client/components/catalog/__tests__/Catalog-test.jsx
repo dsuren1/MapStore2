@@ -419,6 +419,27 @@ describe('Test Catalog panel', () => {
         expect(document.querySelector('.ms-catalog-service-editor')).toBeTruthy();
     });
 
+    it('offers GeoJSON sources with the existing title and URL inputs', () => {
+        const onChangeTitle = expect.createSpy();
+        const onChangeUrl = expect.createSpy();
+        ReactDOM.render(<Catalog
+            services={{}}
+            mode="edit"
+            service={{ type: 'geojson', title: 'Points', url: 'https://example.com/data.geojson' }}
+            onChangeTitle={onChangeTitle}
+            onChangeUrl={onChangeUrl}
+        />, document.getElementById('container'));
+
+        expect(document.querySelector('#service-type option[value="geojson"]').textContent).toBe('GeoJSON');
+        expect(document.querySelector('#service-type').value).toBe('geojson');
+        expect(document.querySelector('#service-title').value).toBe('Points');
+        expect(document.querySelector('#URL').value).toBe('https://example.com/data.geojson');
+        TestUtils.Simulate.change(document.querySelector('#service-title'), { target: { value: 'New title' } });
+        TestUtils.Simulate.change(document.querySelector('#URL'), { target: { value: 'https://example.com/other' } });
+        expect(onChangeTitle.calls[0].arguments).toEqual(['New title']);
+        expect(onChangeUrl.calls[0].arguments).toEqual(['https://example.com/other']);
+    });
+
     it('renders layer error alert in view mode', () => {
         const SERVICE = {
             type: 'csw',
@@ -435,6 +456,40 @@ describe('Test Catalog panel', () => {
 
         const alertNode = document.querySelector('.alert.alert-danger');
         expect(alertNode).toBeTruthy();
+    });
+
+    it('renders the resolved catalog loading error in view mode', () => {
+        const SERVICE = {
+            type: 'csw',
+            url: 'http://sample.service/catalog',
+            title: 'csw'
+        };
+        const renderCatalog = (loadingError) => ReactDOM.render(<Catalog
+            services={{ csw: SERVICE }}
+            selectedService="csw"
+            selectedFormat="csw"
+            mode="view"
+            loadingError={loadingError}
+        />, document.getElementById('container'));
+        const getAlertMessage = () => document.querySelector('.alert.alert-danger span').textContent;
+
+        renderCatalog({ message: 'catalog.errors.serviceUnavailable', status: 401 });
+        expect(getAlertMessage()).toBe('catalog.errors.unauthorized');
+
+        renderCatalog({ message: 'catalog.errors.serviceUnavailable', status: 403 });
+        expect(getAlertMessage()).toBe('catalog.errors.forbidden');
+
+        renderCatalog({ message: 'catalog.errors.serviceUnavailable', status: 500 });
+        expect(getAlertMessage()).toBe('catalog.errors.http');
+
+        renderCatalog({ message: 'catalog.errors.serviceUnavailable' });
+        expect(getAlertMessage()).toBe('catalog.errors.serviceUnavailable');
+
+        renderCatalog({ message: 'OGC exception detail' });
+        expect(getAlertMessage()).toBe('OGC exception detail');
+
+        renderCatalog('legacy catalog error');
+        expect(getAlertMessage()).toBe('legacy catalog error');
     });
 
     it('renders no records matched message section', () => {

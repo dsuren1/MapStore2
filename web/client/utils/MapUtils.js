@@ -5,8 +5,6 @@
  * This source code is licensed under the BSD-style license found in the
  * LICENSE file in the root directory of this source tree.
  */
-import * as Cesium from 'cesium';
-
 import {
     pick,
     get,
@@ -39,6 +37,7 @@ import {
     getGroupNodes,
     getNode,
     extractSourcesFromLayers,
+    extractTileMatrixFromSources,
     updateAvailableTileMatrixSetsOptions,
     getTileMatrixSetLink,
     DEFAULT_GROUP_ID
@@ -438,75 +437,6 @@ export function getScale(projection, dpi, resolution) {
 }
 
 /**
- * Checks if the camera is looking perpendicular (nadir) to the surface
- * @param {Cesium.Camera} camera - The Cesium camera
- * @param {Cesium.Cartesian3} position - Position on the globe (Cartesian3)
- * @param {Cesium.Ellipsoid} ellipsoid - The ellipsoid (usually scene.globe.ellipsoid)
- * @param {number} threshold - Cosine threshold (0.95 = ~18°, 0.99 = ~8°)
- * @returns {boolean} True if camera is approximately perpendicular
- */
-export function isCameraPerpendicularToSurface(camera, position, ellipsoid, threshold = 0.95) {
-    const surfaceNormal = ellipsoid.geodeticSurfaceNormal(position);
-    const cameraDirection = camera.direction;
-
-    // Dot product: -1 = exactly opposite (straight down), 0 = parallel to surface
-    const dot = Cesium.Cartesian3.dot(cameraDirection, surfaceNormal);
-
-    // Check if dot product is close to -1 (camera looking straight down)
-    return dot < -threshold;
-}
-
-/**
- * Calculates the map scale denominator at the center of the Cesium viewer's screen.
- *
- * * @param {Cesium.Viewer} viewer - The Cesium Viewer instance containing the scene and camera.
- * @returns {number} The map scale denominator (M in 1:M) at the screen center.
- *                   Returns a fallback scale based on camera height if the camera
- *                   is looking at space or the globe intersection fails.
- **/
-export function getMapScaleForCesium(viewer) {
-    const FALLBACK_EARTH_CIRCUMFERENCE_METERS = 80000000;
-    const cesiumDefaultProj = "EPSG:3857";
-    const scene = viewer.scene;
-    const camera = scene.camera;
-    const canvas = scene.canvas;
-    const ellipsoid = scene.globe.ellipsoid;
-    // 1. Get two points at the center of the screen, 1 pixel apart horizontally
-    const centerX = Math.floor(canvas.clientWidth / 2);
-    const centerY = Math.floor(canvas.clientHeight / 2);
-
-    const leftPoint = new Cesium.Cartesian2(centerX, centerY);
-    const rightPoint = new Cesium.Cartesian2(centerX + 1, centerY);
-
-    // 2. Convert screen pixels to Globe positions (Cartesian3)
-    const leftRay = camera.getPickRay(leftPoint);
-    const rightRay = camera.getPickRay(rightPoint);
-
-    const leftPos = scene.globe.pick(leftRay, scene);
-    const rightPos = scene.globe.pick(rightRay, scene);
-
-    // Check if camera is perpendicular (only if we have a valid position to test against)
-    const isPerpendicular = Cesium.defined(leftPos) ? isCameraPerpendicularToSurface(camera, leftPos, ellipsoid, 0.95) : false;
-
-    if (!Cesium.defined(leftPos) || !Cesium.defined(rightPos) || isPerpendicular) {
-        console.warn('Camera is looking at space/sky or is perpendicular');
-        const cameraPosition = camera.positionCartographic;
-        const currentZoom = Math.log2(FALLBACK_EARTH_CIRCUMFERENCE_METERS / (cameraPosition.height)) + 1;
-        const resolutions = getResolutions();
-        const resolution = resolutions[Math.round(currentZoom)];
-        const scaleVal = getScale(cesiumDefaultProj, DEFAULT_SCREEN_DPI, resolution);
-        return Math.round(scaleVal ?? 0);
-    }
-
-    const leftCartographic = scene.globe.ellipsoid.cartesianToCartographic(leftPos);
-    const rightCartographic = scene.globe.ellipsoid.cartesianToCartographic(rightPos);
-
-    const geodesic = new Cesium.EllipsoidGeodesic(leftCartographic, rightCartographic);
-    const resolution = geodesic.surfaceDistance; // This is meters per 1 pixel [resolution]
-    const scaleValue = getScale(cesiumDefaultProj, DEFAULT_SCREEN_DPI, resolution);
-    return Math.round(scaleValue ?? 0);
-}
-/**
  * get random coordinates within CRS extent
  * @param {string} crs the code of the projection for example EPSG:4346
  * @returns {number[]} the point in [x,y] [lon,lat]
@@ -784,6 +714,93 @@ export const groupSaveFormatted = (node) => {
     };
 };
 
+/**
+ * Converts a groups tree into the flat list of groups used in the map configuration
+ * @param {object[]} groups groups tree, with nested `nodes`
+ * @return {object[]} flat list of groups in save format
+ */
+export const formatGroupsForSave = (groups = []) => {
+    const flatGroupId = groups.reduce((a, b) => {
+        const flatGroups = a.concat(getGroupNodes(b));
+        return flatGroups;
+    }, [].concat(groups.map(g => g.id)));
+
+    return flatGroupId.map(g => {
+        const node = getNode(groups, g);
+        return node && node.nodes ? groupSaveFormatted(node) : null;
+    }).filter(g => g);
+};
+
+/**
+ * Formats persisted layer properties and extracts referenced WMTS definitions.
+ * Resolves saved source links before formatting so saved and runtime layers use the same representation.
+ * @param {object[]} layers layers to save
+ * @param {object} [initialSources] sources from an existing map configuration
+ * @returns {object} formattedLayers and their referenced sources
+ */
+export const formatLayersForSave = (layers = [], initialSources = {}) => {
+    const savedLayers = layers.map(saveLayer).map(layer => {
+        if (layer.availableTileMatrixSets) {
+            return updateAvailableTileMatrixSetsOptions({
+                ...layer,
+                availableTileMatrixSets: Object.keys(layer.availableTileMatrixSets).reduce((acc, id) => {
+                    const options = layer.availableTileMatrixSets[id];
+                    const tileMatrixSet = options.tileMatrixSet
+                        || get({ sources: initialSources }, options.tileMatrixSetLink || getTileMatrixSetLink(layer, id));
+                    return {
+                        ...acc,
+                        [id]: { ...options, ...(tileMatrixSet && { tileMatrixSet }) }
+                    };
+                }, {})
+            });
+        }
+        // Legacy configurations can reference source definitions with a boolean instead of an inline array.
+        if (layer.tileMatrixSet === true && layer.matrixIds) {
+            const ids = Array.isArray(layer.matrixIds) ? layer.matrixIds : Object.keys(layer.matrixIds);
+            const tileMatrixSet = ids.map(id => get({ sources: initialSources }, getTileMatrixSetLink(layer, id))).filter(Boolean);
+            // Resolve array references through the load path, which also derives limits from source ranges.
+            const options = Array.isArray(layer.matrixIds) && tileMatrixSet.length
+                ? extractTileMatrixFromSources(initialSources, { ...layer })
+                : { tileMatrixSet };
+            return updateAvailableTileMatrixSetsOptions({ ...layer, ...options });
+        }
+        return updateAvailableTileMatrixSetsOptions(layer);
+    });
+    const sources = extractSourcesFromLayers(savedLayers.filter(layer =>
+        Object.values(layer.availableTileMatrixSets || {}).some(options => !!options.tileMatrixSet)
+    ));
+    const formattedLayers = savedLayers.map(layer => {
+        const { availableTileMatrixSets, ...updatedLayer } = layer;
+        return availableTileMatrixSets
+            ? {
+                ...updatedLayer,
+                availableTileMatrixSets: Object.keys(availableTileMatrixSets).reduce((acc, id) => {
+                    const tileMatrixSetLink = getTileMatrixSetLink(layer, id);
+                    return {
+                        ...acc,
+                        [id]: get({ sources }, tileMatrixSetLink)
+                            ? { ...omit(availableTileMatrixSets[id], 'tileMatrixSet'), tileMatrixSetLink }
+                            : availableTileMatrixSets[id]
+                    };
+                }, {})
+            }
+            : updatedLayer;
+    });
+    const removeGeometryGeodesic = feature => {
+        if (feature.type === 'FeatureCollection') {
+            return { ...feature, features: (feature.features || []).map(removeGeometryGeodesic) };
+        }
+        return feature.properties?.geometryGeodesic
+            ? set('properties.geometryGeodesic', null, feature)
+            : feature;
+    };
+    return {
+        formattedLayers: formattedLayers.map(layer => layer.id === 'annotations' && layer.features
+            ? { ...layer, features: layer.features.map(removeGeometryGeodesic) }
+            : layer),
+        sources
+    };
+};
 
 export function saveMapConfiguration(currentMap, currentLayers, currentGroups, currentBackgrounds, textSearchConfig, bookmarkSearchConfig, additionalOptions, projectionDefs) {
 
@@ -800,74 +817,11 @@ export function saveMapConfiguration(currentMap, currentLayers, currentGroups, c
         ...(projectionDefs?.length && { projections: { defs: projectionDefs } })
     };
 
-    const layers = currentLayers.map((layer) => {
-        return saveLayer(layer);
-    });
+    const { formattedLayers, sources } = formatLayersForSave(currentLayers, currentMap.sources);
 
-    const flatGroupId = currentGroups.reduce((a, b) => {
-        const flatGroups = a.concat(getGroupNodes(b));
-        return flatGroups;
-    }, [].concat(currentGroups.map(g => g.id)));
-
-    const groups = flatGroupId.map(g => {
-        const node = getNode(currentGroups, g);
-        return node && node.nodes ? groupSaveFormatted(node) : null;
-    }).filter(g => g);
+    const groups = formatGroupsForSave(currentGroups);
 
     const backgrounds = currentBackgrounds.filter(background => !!background.thumbnail);
-
-    // extract sources map
-    const sources = extractSourcesFromLayers(layers);
-
-    // removes tile matrix set from layers and replace it with a link if available in sources
-    const formattedLayers = layers.map(layer => {
-        const { availableTileMatrixSets, ...updatedLayer } = updateAvailableTileMatrixSetsOptions(layer);
-        return availableTileMatrixSets
-            ? {
-                ...updatedLayer,
-                availableTileMatrixSets: Object.keys(availableTileMatrixSets)
-                    .reduce((acc, tileMatrixSetId) => {
-                        const tileMatrixSetLink = getTileMatrixSetLink(layer, tileMatrixSetId);
-                        if (get({ sources }, tileMatrixSetLink)) {
-                            return {
-                                ...acc,
-                                [tileMatrixSetId]: {
-                                    ...omit(availableTileMatrixSets[tileMatrixSetId], 'tileMatrixSet'),
-                                    tileMatrixSetLink
-                                }
-                            };
-                        }
-                        return {
-                            ...acc,
-                            [tileMatrixSetId]: availableTileMatrixSets[tileMatrixSetId]
-                        };
-                    }, {})
-            }
-            : updatedLayer;
-    });
-
-    /* removes the geometryGeodesic property from the features in the annotations layer*/
-    let annotationsLayerIndex = findIndex(formattedLayers, layer => layer.id === "annotations");
-    if (annotationsLayerIndex !== -1) {
-        let featuresLayer = formattedLayers[annotationsLayerIndex].features.map(feature => {
-            if (feature.type === "FeatureCollection") {
-                return {
-                    ...feature,
-                    features: feature.features.map(f => {
-                        if (f.properties.geometryGeodesic) {
-                            return set("properties.geometryGeodesic", null, f);
-                        }
-                        return f;
-                    })
-                };
-            }
-            if (feature.properties.geometryGeodesic) {
-                return set("properties.geometryGeodesic", null, feature);
-            }
-            return {};
-        });
-        formattedLayers[annotationsLayerIndex] = set("features", featuresLayer, formattedLayers[annotationsLayerIndex]);
-    }
 
     return {
         version: 2,
@@ -1070,7 +1024,7 @@ export const filterFieldByRules = (path, key, value, { pickedFields = [], exclud
         return false;
     }
     if (pickedFields.some((field) => field.includes(path) || path.includes(field))) {
-        // Fix: check parent path for excludes
+        // Check the parent path for excludes
         const parentPath = path.substring(0, path.lastIndexOf('.'));
         if (excludes[parentPath] === undefined) {
             return true;
@@ -1098,7 +1052,7 @@ export const parseFieldValue = (path, key, value, { parsers }) => {
 /**
  * Prepares object entries for comparison by applying aliasing, filtering, and sorting.
  * @param {object} obj - The object whose entries are to be prepared.
- * @param {object} rules - The rules object containing aliases, pickedFields, and excludes.
+ * @param {object} rules - The rules object containing aliases, pickedFields and excludes.
  * @param {string} parentKey - The parent key path for the current object.
  * @returns {array} Array of [key, value] pairs, filtered and sorted for comparison.
  */
@@ -1176,7 +1130,8 @@ export const compareMapChanges = (map1 = {}, map2 = {}) => {
         'root.map.text_serch_config',
         'root.map.zoom',
         'root.widgetsConfig',
-        'root.swipe'
+        'root.swipe',
+        'root.autoRefresh'
     ];
     const aliases = {
         text_serch_config: 'text_search_config'
@@ -1193,13 +1148,21 @@ export const compareMapChanges = (map1 = {}, map2 = {}) => {
             }
             return value;
         },
-        // the ellipsoid layer is included by default from the background selector
-        // we could exclude it because it's not currently configurable
-        'root.map.layers': (value) => {
-            return (value || []).filter(layer => !(layer.type === 'terrain' && layer.provider === 'ellipsoid'));
+        'root.map': (value) => {
+            if (!value || isEmpty(value)) {
+                return value;
+            }
+            // The default ellipsoid terrain is not configurable and should not make the map dirty.
+            const layers = (value.layers || []).filter(layer => !(layer.type === 'terrain' && layer.provider === 'ellipsoid'));
+            const { formattedLayers, sources } = formatLayersForSave(layers, value.sources);
+            return { ...value, layers: formattedLayers, sources };
         }
     };
-    const isSame = !recursiveIsChangedWithRules(map1, map2, { pickedFields, aliases, excludes, parsers }, 'root');
+    // Maps saved before AutoRefresh activation was persisted start disabled.
+    const isSame = !recursiveIsChangedWithRules(
+        { ...map1, autoRefresh: map1.autoRefresh?.enabled === true },
+        { ...map2, autoRefresh: map2.autoRefresh?.enabled === true },
+        { pickedFields, aliases, excludes, parsers }, 'root');
     return isSame;
 };
 /**
@@ -1320,6 +1283,7 @@ export default {
     getCurrentResolution,
     transformExtent,
     saveMapConfiguration,
+    formatLayersForSave,
     generateNewUUIDs,
     mergeMapConfigs,
     addRootParentGroup,

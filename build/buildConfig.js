@@ -216,6 +216,11 @@ module.exports = (...args) => mapArgumentsToObject(args, ({
     module: {
         rules: [
             {
+                // react 16 has no exports map, so strict esm deps cannot resolve react/jsx-runtime
+                test: /\.m?js$/,
+                resolve: { fullySpecified: false }
+            },
+            {
                 test: /\.css$/,
                 use: [{
                     loader: 'style-loader'
@@ -244,32 +249,42 @@ module.exports = (...args) => mapArgumentsToObject(args, ({
                 ]
             },
             {
+                // theme text fonts stay separate files, so the browser downloads only the subsets
+                // matched by the unicode-range of each @font-face, after the stylesheet
+                test: /themes[\\\/]default[\\\/]fonts[\\\/].+\.woff2$/,
+                type: 'asset/resource',
+                generator: {
+                    filename: '[name].[contenthash:8][ext]',
+                    outputPath: 'themes/fonts/',
+                    // relative to the theme stylesheets, emitted in themes/
+                    publicPath: 'fonts/'
+                }
+            },
+            {
                 test: /\.woff(2)?(\?v=[0-9].[0-9].[0-9])?$/,
-                use: [{
-                    loader: 'url-loader',
-                    options: {
-                        mimetype: "application/font-woff"
-                    }
-                }]
+                exclude: /themes[\\\/]default[\\\/]fonts[\\\/]/,
+                type: 'asset/inline',
+                generator: {
+                    dataUrl: { mimetype: "application/font-woff" }
+                }
             },
             {
                 test: /\.(ttf|eot|svg)(\?v=[0-9].[0-9].[0-9])?$/,
-                use: [{
-                    loader: 'file-loader',
-                    options: {
-                        name: "[name].[ext]"
-                    }
-                }]
+                type: 'asset/resource',
+                generator: {
+                    filename: '[name][ext]'
+                }
             },
             {
                 test: /\.(png|jpg|gif)$/,
-                use: [{
-                    loader: 'url-loader',
-                    options: {
-                        name: "[path][name].[ext]",
-                        limit: 8192
-                    }
-                }] // inline base64 URLs for <=8k images, direct URLs for the rest
+                // inline base64 URLs for <=8k images, direct URLs for the rest
+                type: 'asset',
+                parser: {
+                    dataUrlCondition: { maxSize: 8192 }
+                },
+                generator: {
+                    filename: '[path][name][ext]'
+                }
             },
             {
                 test: /\.jsx?$/,

@@ -25,9 +25,10 @@ import {
 } from '../actions/layerFilter';
 
 import { featureTypeSelected, toggleLayerFilter, initQueryPanel } from '../actions/wfsquery';
-import { getSelectedLayer } from '../selectors/layers';
+import { getLayerFeatureType } from '../api/featuresource';
+import { getLayerFromId, getSelectedLayer } from '../selectors/layers';
 import { changeDrawingStatus } from '../actions/draw';
-import {setupCrossLayerFilterDefaults} from '../utils/FilterUtils';
+import { isQueryPanelFilter, setupCrossLayerFilterDefaults } from '../utils/FilterUtils';
 
 const isNotEmptyFilter = ({crossLayerFilter, spatialField, filterFields, filters } = {}) => {
     return !!(filterFields && head(filterFields)
@@ -58,10 +59,10 @@ const addFilterToLayer = (layer, filter) => {
 export const handleLayerFilterPanel = (action$, {getState}) =>
     action$.ofType(OPEN_QUERY_BUILDER).switchMap(() => {
         const layer = getSelectedLayer(getState());
-        const {url, name, layerFilter, fields} = layer || {};
-        const searchUrl = layer && layer.search && layer.search.url;
+        const {layerFilter} = layer || {};
+        const { url, typeName, fields } = getLayerFeatureType(layer);
         return Rx.Observable.of(
-            featureTypeSelected(searchUrl || url, name, fields),
+            featureTypeSelected(url, typeName, fields, undefined, layer),
             // Load the filter from the layer if it exist
             loadFilter(layerFilter),
             initLayerFilter(layerFilter),
@@ -71,7 +72,16 @@ export const handleLayerFilterPanel = (action$, {getState}) =>
                 Rx.Observable.of(toggleLayerFilter()).filter(() => !get(getState(), "query.isLayerFilter")),
                 action$.ofType(QUERY_FORM_SEARCH)
                     .switchMap( ({filterObj}) => {
-                        let newFilter = isNotEmptyFilter(filterObj) ? {...get(getState(), "queryform", {})} : undefined;
+                        // The query panel replaces its own filters and keeps the ones other tools set on the layer being edited.
+                        const layerFilters = getLayerFromId(getState(), layer.id)?.layerFilter?.filters ?? [];
+                        const formFilters = get(getState(), "queryform.filters") ?? [];
+                        const filters = [
+                            ...layerFilters.filter(filter => !isQueryPanelFilter(filter)),
+                            ...formFilters.filter(isQueryPanelFilter)
+                        ];
+                        let newFilter = isNotEmptyFilter({...filterObj, filters})
+                            ? {...get(getState(), "queryform", {}), filters}
+                            : undefined;
                         if (newFilter) {
                             newFilter.filterFields = newFilter.attributePanelExpanded && newFilter.filterFields || [];
                             newFilter.spatialField = newFilter.spatialPanelExpanded && newFilter.spatialField || null;

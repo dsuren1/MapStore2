@@ -54,7 +54,7 @@ This is the main structure:
         "authkey": "${securityToken}"
       }
     }, {
-      "urlPattern": ".*azure-blob.*",
+      "urlPattern": "^https://myaccount\\.blob\\.core\\.windows\\.net/",
       // expiration timestamp (optional, Unix timestamp in seconds)
       "expires": 1735689600,
       // parameters can be used for SAS tokens
@@ -159,8 +159,26 @@ For configuring plugins, see the [Configuring Plugins Section](plugins-documenta
 - `initialState`: is an object that will initialize the state with some default values and this WILL OVERRIDE the initialState imposed by plugins & reducers.
 - `projectionDefs`: is an array of objects that contain definitions for Coordinate Reference Systems
 - `gridFiles`: is an object that contains definitions for grid files used in coordinate transformations
+- `featureInfoMediaTypeAliases`: is an object that maps display types to custom alias values used by media type attributes. Values are normalized trimming whitespace and converting to lowercase, so also numeric codes are supported. Only display types listed in `DISPLAY_TYPES` are accepted. For example:
+
+  ```json
+  "featureInfoMediaTypeAliases": {
+    "panorama": ["PAN", "PANO", "360"],
+    "image": ["IMG", "FOTO"],
+    "video": ["VID"]
+  }
+  ```
+
+  When a field uses `"displayType": "media"` and references a media type attribute, these aliases are resolved before the value's file extension is used for detection.
 - `useAuthenticationRules` (deprecated): if this flag is set to true, legacy `authenticationRules` will be used. The new `requestsConfigurationRules` system does not require this flag and is always active when rules are present.
 - `requestsConfigurationRules`: is an array of objects that contain rules to match for request configuration. Each rule has a `urlPattern` regex to match and either `headers`, `params`, or `withCredentials` configuration. If the URL of a request matches the `urlPattern` of a rule, the configuration will be applied to the request.
+
+  How to write `urlPattern`:
+  - For services on the same domain as MapStore, write only the path, for example `^\\/geoserver\\/` or `.*rest/geostore.*`. The rule applies to these services whether their URL is relative (`/geoserver/wms`) or absolute (`https://<mapstore-host>/geoserver/wms`).
+  - For services on another domain, write the full address from `^https://` to the `/` after the host name, escaping the dots, for example `^https://gs\\.example\\.com/geoserver/`. The rule applies only to that host.
+  - A single word is not a domain: a pattern such as `.*geoserver.*` applies only to the services on the MapStore domain, and not to `https://geoserver.example.com/`. For a server on another domain, write its domain in the pattern, for example `geoserver\\.example\\.com`.
+  - When a layer has several URLs, a rule applies only if it matches all of them.
+  - A request sent through the MapStore proxy uses the rules of the service it asks to the proxy, the same as a direct request to that service.
 
   **Available variable for template substitution (ES6 template syntax `${variable}`):**
   - `${securityToken}` - The current MapStore session token (automatically replaced)
@@ -192,7 +210,7 @@ For configuring plugins, see the [Configuring Plugins Section](plugins-documenta
 
     ```json
     {
-      "urlPattern": ".*internal-api.*",
+      "urlPattern": "^https://internal-api\\.example\\.com/",
       "withCredentials": true
     }
     ```
@@ -201,7 +219,7 @@ For configuring plugins, see the [Configuring Plugins Section](plugins-documenta
 
     ```json
     {
-      "urlPattern": ".*azure-blob.*",
+      "urlPattern": "^https://myaccount\\.blob\\.core\\.windows\\.net/",
       "expires": 1735689600,
       "params": {
         "sv": "2024-11-04",
@@ -252,13 +270,13 @@ Inside defaultState you can set default catalog services adding the following ke
     "selectedService": "Demo CSW Service",
     "services": {
       "Demo CSW Service": {
-        "url": "https://demo.geo-solutions.it/geoserver/csw",
+        "url": "https://gs-stable.geosolutionsgroup.com/geoserver/csw",
         "type": "csw",
         "title": "A title for Demo CSW Service",
         "autoload": true
       },
       "Demo WMS Service": {
-        "url": "https://demo.geo-solutions.it/geoserver/wms",
+        "url": "https://gs-stable.geosolutionsgroup.com/geoserver/wms",
         "layerOptions": {
           "tileSize": 512
           },
@@ -268,7 +286,7 @@ Inside defaultState you can set default catalog services adding the following ke
         "autoload": false
       },
       "Demo WMTS Service": {
-        "url": "https://demo.geo-solutions.it/geoserver/gwc/service/wmts",
+        "url": "https://gs-stable.geosolutionsgroup.com/geoserver/gwc/service/wmts",
         "type": "wmts",
         "title": "A title for Demo WMTS Service",
         "autoload": false
@@ -293,7 +311,7 @@ Set `selectedService` value to one of the ID of the services object ("Demo CSW S
   "format": "image/png8" // the image format to use by default for layers coming from this catalog (or tiles).
   "layerOptions": { // optional
       "format": "image/png8", // image format needs to be configured also inside layerOptions
-      "serverType": "geoserver or no-vendor, depending on this some geoserver vendor extensions will be used for WMS requests.",
+      "serverType": "geoserver, qgis or no-vendor. Defaults to geoserver when omitted. Selects the vendor extensions used for WMS requests.",
       "tileSize": 512 // determine the default tile size for the catalog, valid for WMS and CSW catalogs
   },
   "filter": { // applicable only for CSW service
@@ -511,6 +529,25 @@ Nominatim configuration:
 ```
 
 WFS configuration:
+
+Set WFS `options.useCurrentMapCRS` to `true` to request search geometry in the
+active map projection. This prevents differences between server and client datum
+transformations from shifting the search highlight relative to WMS layers.
+The option defaults to `false`, preserving the configured `options.srsName`.
+If the map CRS request fails, search retries with `options.srsName`, or EPSG:4326
+if it is omitted. Results record their actual `featuresCrs` for highlighting,
+zooming and feature info.
+
+When the map projection changes, the selected feature is requested again by ID.
+For services using `geomService`, enable `useCurrentMapCRS` in that service's
+options too; its geometry query is repeated and the returned geometries merged.
+The selection and search text are retained, and the results list stays closed.
+If the refresh fails, the existing geometry is retained and reprojected on the
+client. Fixed CRS services keep their current behavior.
+
+The search service editor's **Map CRS** choice enables `useCurrentMapCRS`, retaining
+the previously configured fixed CRS as the fallback. Legacy configurations using
+`options.srsName: "map"` are also supported, with EPSG:4326 as their fallback.
 
 ```javascript
 "plugins": {

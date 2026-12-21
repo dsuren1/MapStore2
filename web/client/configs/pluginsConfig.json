@@ -325,6 +325,7 @@
       "description": "plugins.About.description",
       "dependencies": ["SidebarMenu"],
       "defaultConfig": {
+        "showVersionInfo": "{state('userrole') == 'ADMIN'}",
         "githubUrl": "https://github.com/geosolutions-it/MapStore2/tree/"
       }
     },
@@ -386,11 +387,7 @@
     {
       "name": "Cookie",
       "mandatory": true,
-      "hidden": true,
-      "defaultConfig": {
-        "externalCookieUrl": "",
-        "declineUrl": "http://www.google.com"
-      }
+      "hidden": true
     },
     {
       "name": "Toolbar",
@@ -584,6 +581,13 @@
       "dependencies": ["SidebarMenu"]
     },
     {
+      "name": "TimeSeries",
+      "glyph": "chart",
+      "title": "plugins.TimeSeries.title",
+      "description": "plugins.TimeSeries.description",
+      "dependencies": ["SidebarMenu"]
+    },
+    {
       "name": "BrandNavbar",
       "title": "plugins.BrandNavbar.title",
       "description": "plugins.BrandNavbar.description",
@@ -618,6 +622,14 @@
       "title": "plugins.Isochrone.title",
       "description": "plugins.Isochrone.description",
       "dependencies": ["SidebarMenu"]
+    },
+    {
+      "name": "AutoRefresh",
+      "glyph": "refresh",
+      "title": "plugins.AutoRefresh.title",
+      "description": "plugins.AutoRefresh.description",
+      "dependencies": ["MapFooter"],
+      "defaultConfig": {}
     }
   ]
 }

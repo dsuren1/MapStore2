@@ -6,7 +6,11 @@
 * LICENSE file in the root directory of this source tree.
 */
 
-import { isNil, get, head, isArray, findIndex } from 'lodash';
+import { isNil, get, head, isArray, findIndex, isEqual } from 'lodash';
+import { findGeometryProperty } from '../utils/ogc/WFS/base';
+import { createSelector } from 'reselect';
+
+import { describeFeatureTypeToSchema } from '../utils/FeatureTypeUtils';
 
 /**
  * Selects the featureType name of the query filterObject
@@ -58,14 +62,27 @@ export const paginationInfo = {
     resultSize: (state) =>get(state, "query.result.features.length"),
     totalFeatures: (state) => get(state, "query.result.totalFeatures")
 };
-export const isDescribeLoaded = (state, name) => {
+export const isDescribeLoaded = (state, name, url) => {
     const ft = featureTypeSelectorCreator(name)(state);
-    if (ft && ft.attributes && ft.geometry && ft.original) {
+    if (ft && ft.attributes && ft.geometry && ft.original && (!url || isEqual(ft.url, url))) {
         return true;
     }
     return false;
 };
 export const describeSelector = (state) => layerDescribeSelector(state, queryFeatureTypeName(state));
+export const isGeometrylessFeatureType = (state) => {
+    const describe = layerDescribeSelector(state, typeNameSelector(state));
+    return !!describe && !findGeometryProperty(describe);
+};
+/**
+ * Selects the {@link utils.FeatureSchemaUtils FeatureSchema} of the current feature type
+ * @param {object} state
+ * @return {object} the feature schema
+ */
+export const featureSchemaSelector = createSelector(
+    describeSelector,
+    (describe) => describe ? describeFeatureTypeToSchema(describe) : undefined
+);
 export const attributesJSONSchemaSelector = state => get(featureTypeSelectorCreator(queryFeatureTypeName(state))(state), `attributesJSONSchema`);
 export const featureLoadingSelector = (state) => get(state, "query.featureLoading");
 export const isSyncWmsActive = (state) => get(state, "query.syncWmsFilter", false);

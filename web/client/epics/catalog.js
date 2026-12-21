@@ -60,22 +60,23 @@ import {
     buildServiceUrl,
     buildSRSMap,
     extractOGCServicesReferences,
+    getCatalogSearchErrorMessage,
+    normalizeCatalogSearchError,
     updateServiceData
 } from '../utils/CatalogUtils';
 import { getCapabilities, describeLayers, flatLayers } from '../api/WMS';
 import {generateGeoServerWMTSUrl} from '../utils/WMTSUtils';
 import CoordinatesUtils from '../utils/CoordinatesUtils';
 import ConfigUtils from '../utils/ConfigUtils';
-import {getCapabilitiesUrl, getLayerId, getLayerUrl, removeWorkspace, DEFAULT_GROUP_ID} from '../utils/LayersUtils';
+import {getCapabilitiesUrl, getLayerId, getLayerUrl, removeWorkspace, DEFAULT_GROUP_ID, getWFSVersion} from '../utils/LayersUtils';
 
 import {zoomToExtent} from "../actions/map";
 import CSW from '../api/CSW';
 import { projectionSelector, mapSelector } from '../selectors/map';
 import { getResolutions, METERS_PER_UNIT } from "../utils/MapUtils";
-import { describeFeatureType } from '../api/WFS';
+import { describeFeatureType, detectWFSVersion } from '../api/WFS';
 import { extractGeometryType } from '../utils/WFSLayerUtils';
 import { createDefaultStyle, simplifyGeometryType } from '../utils/StyleUtils';
-import { removeDuplicateLines } from '../utils/StringUtils';
 import { logError } from '../utils/DebugUtils';
 import { getCustomTileGridProperties } from '../utils/WMSUtils';
 import {getLayerTileMatrixSetsInfo} from '../api/WMTS';
@@ -87,29 +88,25 @@ import { updateUrlParams } from '../utils/URLUtils';
 
 const onErrorRecordSearch = (isNewService, errObj) => {
     logError({message: errObj});
-
-    // Exception text is shown as is while the network errors are shown
-    // with generic error message in the notification
-    let [errorMsg] = castArray(errObj?.error);
-    if (errorMsg) {
-        // Remove any instance of duplicated line string from the exception text
-        errorMsg = removeDuplicateLines(errorMsg);
-    }
+    const normalizedError = normalizeCatalogSearchError(errObj);
+    const { message, values } = getCatalogSearchErrorMessage(normalizedError);
+    const notification = error({
+        title: "notification.warning",
+        message: truncate(message, { length: 400 }),
+        values,
+        autoDismiss: 6,
+        position: "tc"
+    });
     if (isNewService) {
-        const message = errorMsg
-            ? truncate(errorMsg, { length: 400 })
-            : "catalog.notification.errorServiceUrl";
         return Rx.Observable.of(
-            error({
-                title: "notification.warning",
-                message,
-                autoDismiss: 6,
-                position: "tc"
-            }),
+            notification,
             savingService(false)
         );
     }
-    return Rx.Observable.of(recordsLoadError(errorMsg));
+    return Rx.Observable.of(
+        recordsLoadError(normalizedError),
+        notification
+    );
 };
 /**
     * Epics for CATALOG
@@ -295,10 +292,17 @@ export default (API) => ({
                                 let description = find(results, (desc) => desc.name === layer.name );
                                 if (description && description.owsType === 'WFS') {
                                     const filteredUrl = ConfigUtils.filterUrlParams(ConfigUtils.cleanDuplicatedQuestionMarks(description.owsURL), authkeyParamNameSelector(state));
-                                    return Rx.Observable.of(changeLayerProperties(id, {
+                                    // the version is resolved once, when the layer is added, and saved with the layer
+                                    const wfsVersion$ = getWFSVersion(layer)
+                                        ? Rx.Observable.of(getWFSVersion(layer))
+                                        : Rx.Observable.defer(() => detectWFSVersion(filteredUrl, { protectedId: layer.security?.sourceId }));
+                                    return wfsVersion$.map((wfsVersion) => changeLayerProperties(id, {
                                         search: {
                                             url: filteredUrl,
-                                            type: 'wfs'
+                                            type: 'wfs',
+                                            ...(description.query?.typeName && { typeName: description.query.typeName }),
+                                            ...(wfsVersion && { wfsVersion }),
+                                            ...(layer.search || {})
                                         }, ...tileGridProperties
                                     }));
                                 }
@@ -312,7 +316,7 @@ export default (API) => ({
                         .catch((e) => Rx.Observable.of(describeError(layer, e)));
                 }
                 if (layer.type === 'wfs') {
-                    return Rx.Observable.defer(() => describeFeatureType(layer.url, layer.name))
+                    return Rx.Observable.defer(() => describeFeatureType(layer.url, layer.name, getWFSVersion(layer)))
                         .switchMap((result) => {
                             const geometryType = simplifyGeometryType(extractGeometryType(result));
                             return Rx.Observable.of(changeLayerProperties(id, {

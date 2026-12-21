@@ -1,4 +1,4 @@
-FROM tomcat:10.1-jdk17 AS mother
+FROM tomcat:11.0-jdk17-temurin-resolute AS mother
 LABEL maintainer="Alessandro Parma<alessandro.parma@geosolutionsgroup.com>"
 ARG MAPSTORE_WEBAPP_SRC=""
 WORKDIR /tmp/build-context
@@ -45,7 +45,7 @@ RUN set -eux; \
     cp -r ./docker/. /mapstore/docker/
 WORKDIR /mapstore
 
-FROM tomcat:10.1-jdk17
+FROM tomcat:11.0-jdk17-temurin-resolute
 ARG UID=20000
 ARG GID=20000
 ARG UNAME=mapstore
@@ -61,6 +61,7 @@ ARG OVR=""
 ARG DATA_DIR="${CATALINA_BASE}/datadir"
 ENV GEOSTORE_OVR_OPT=""
 ENV JAVA_OPTS="${JAVA_OPTS} ${GEOSTORE_OVR_OPT} -Ddatadir.location=${DATA_DIR}"
+ENV CATALINA_OPTS="${CATALINA_OPTS} -XX:-UseBASE64Intrinsics"
 ENV TERM xterm
 
 COPY --from=mother "/mapstore/mapstore.war" "${MAPSTORE_WEBAPP_DST}/mapstore.war"
@@ -74,8 +75,9 @@ RUN mkdir -p ${DATA_DIR}
 RUN cp ${CATALINA_BASE}/docker/wait-for-postgres.sh /usr/bin/wait-for-postgres
 
 RUN apt-get update && apt-get install --yes wget gnupg2 lsb-release \
-    && echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
-    && wget --quiet -O - https://www.postgresql.org/media/keys/ACCC4CF8.asc | apt-key add - \
+    && install -d -m 0755 /etc/apt/keyrings \
+    && wget --quiet -O /etc/apt/keyrings/postgresql.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && echo "deb [signed-by=/etc/apt/keyrings/postgresql.asc] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && apt-get install --yes postgresql-client-17 \
     && apt-get clean \

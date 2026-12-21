@@ -45,6 +45,7 @@ import {
     addService
 } from '../../actions/catalog';
 import MockAdapter from 'axios-mock-adapter';
+import DESCRIBE_LAYERS from 'raw-loader!../../test-resources/wms/DescribeLayers.xml';
 import axios from '../../libs/ajax';
 
 let mockAxios;
@@ -443,10 +444,15 @@ describe('catalog Epics', () => {
         } });
     });
     it('recordSearchEpic with network error', (done) => {
-        const NUM_ACTIONS = 2;
-        testEpic(addTimeoutEpic(recordSearchEpic), NUM_ACTIONS, textSearch({
+        const NUM_ACTIONS = 3;
+        const networkErrorRecordSearchEpic = catalog({
+            csw: {
+                textSearch: () => Promise.reject(new Error('Network Error'))
+            }
+        }).recordSearchEpic;
+        testEpic(addTimeoutEpic(networkErrorRecordSearchEpic), NUM_ACTIONS, textSearch({
             format: "csw",
-            url: "base/web/client/test-resources/csw/getRecordsResponseEsxception.xml",
+            url: "https://unreachable.example.com/csw",
             startPosition: 1,
             maxRecords: 1,
             text: "a",
@@ -459,6 +465,14 @@ describe('catalog Epics', () => {
                     expect(action.loading).toBe(true);
                     break;
                 case RECORD_LIST_LOAD_ERROR:
+                    expect(action.error).toEqual({
+                        message: 'catalog.errors.serviceUnavailable',
+                        status: undefined
+                    });
+                    break;
+                case SHOW_NOTIFICATION:
+                    expect(action.level).toBe('error');
+                    expect(action.message).toBe('catalog.errors.serviceUnavailable');
                     break;
                 case TEST_TIMEOUT:
                     break;
@@ -470,7 +484,7 @@ describe('catalog Epics', () => {
         }, { });
     });
     it('recordSearchEpic with exception', (done) => {
-        const NUM_ACTIONS = 2;
+        const NUM_ACTIONS = 3;
         testEpic(addTimeoutEpic(recordSearchEpic), NUM_ACTIONS, textSearch({
             format: "csw",
             url: "base/web/client/test-resources/csw/getRecordsResponseException.xml",
@@ -486,7 +500,12 @@ describe('catalog Epics', () => {
                     expect(action.loading).toBe(true);
                     break;
                 case RECORD_LIST_LOAD_ERROR:
-                    expect(action.error).toContain('IllegalArgumentException');
+                    expect(action.error.message).toContain('IllegalArgumentException');
+                    expect(action.error.status).toBe(undefined);
+                    break;
+                case SHOW_NOTIFICATION:
+                    expect(action.level).toBe('error');
+                    expect(action.message).toContain('IllegalArgumentException');
                     break;
                 case TEST_TIMEOUT:
                     break;
@@ -498,30 +517,51 @@ describe('catalog Epics', () => {
         }, { });
     });
     it('recordSearchEpic with exception with new service', (done) => {
-        const NUM_ACTIONS = 2;
-        testEpic(addTimeoutEpic(recordSearchEpic), NUM_ACTIONS, textSearch({
+        const NUM_ACTIONS = 3;
+        const networkErrorRecordSearchEpic = catalog({
+            csw: {
+                textSearch: () => Promise.reject(new Error('Network Error'))
+            }
+        }).recordSearchEpic;
+        testEpic(addTimeoutEpic(networkErrorRecordSearchEpic), NUM_ACTIONS, textSearch({
             format: "csw",
-            url: "base/web/client/test-resources/csw/getRecordsResponseEsxception.xml",
+            url: "https://unreachable.example.com/csw",
             startPosition: 1,
             maxRecords: 1,
             text: "a",
             options: {isNewService: true}
         }), (actions) => {
             expect(actions.length).toBe(NUM_ACTIONS);
-            actions.map((action) => {
-                switch (action.type) {
-                case SAVING_SERVICE:
-                    expect(action.status).toBe(true);
-                    break;
-                case SHOW_NOTIFICATION:
-                    expect(action.message).toBe('catalog.notification.errorServiceUrl');
-                    break;
-                case TEST_TIMEOUT:
-                    break;
-                default:
-                    expect(true).toBe(false);
-                }
+            const savingActions = actions.filter(({ type }) => type === SAVING_SERVICE);
+            expect(savingActions.map(({ status }) => status)).toEqual([true, false]);
+            const notificationAction = actions.find(({ type }) => type === SHOW_NOTIFICATION);
+            expect(notificationAction.message).toBe('catalog.errors.serviceUnavailable');
+            done();
+        }, { });
+    });
+
+    it('recordSearchEpic preserves an HTTP error status', (done) => {
+        const NUM_ACTIONS = 3;
+        const forbiddenRecordSearchEpic = catalog({
+            csw: {
+                textSearch: () => Promise.reject({ response: { status: 403 } })
+            }
+        }).recordSearchEpic;
+        testEpic(addTimeoutEpic(forbiddenRecordSearchEpic), NUM_ACTIONS, textSearch({
+            format: "csw",
+            url: "https://forbidden.example.com/csw",
+            startPosition: 1,
+            maxRecords: 1,
+            text: "a",
+            options: {}
+        }), (actions) => {
+            const loadErrorAction = actions.find(({ type }) => type === RECORD_LIST_LOAD_ERROR);
+            expect(loadErrorAction.error).toEqual({
+                message: 'catalog.errors.serviceUnavailable',
+                status: 403
             });
+            const notificationAction = actions.find(({ type }) => type === SHOW_NOTIFICATION);
+            expect(notificationAction.message).toBe('catalog.errors.forbidden');
             done();
         }, { });
     });
@@ -753,6 +793,11 @@ describe('catalog Epics', () => {
             title: 'workspace:vector_layer',
             bbox: {"crs": "EPSG:4326", "bounds": {"minx": "-103.87791475407893", "miny": "44.37246687108142", "maxx": "-103.62278893469492", "maxy": "44.50235105543566"}},
             links: [],
+            search: {
+                typeName: 'workspace:configured_type',
+                custom: true,
+                wfsVersion: '1.1.0'
+            },
             params: {
                 CQL_FILTER: 'NAME=\'Test\''
             },
@@ -779,6 +824,9 @@ describe('catalog Epics', () => {
                         expect(action.newProperties.search).toExist();
                         expect(action.newProperties.search.url).toBe("http://some.geoserver.org:80/geoserver/wfs");
                         expect(action.newProperties.search.type).toBe("wfs");
+                        expect(action.newProperties.search.typeName).toBe("workspace:configured_type");
+                        expect(action.newProperties.search.custom).toBe(true);
+                        expect(action.newProperties.search.wfsVersion).toBe('1.1.0');
                         break;
                     case TEST_TIMEOUT:
                         break;
@@ -800,6 +848,29 @@ describe('catalog Epics', () => {
                     pageSize: 2
                 }
             });
+    });
+    it('addLayerAndDescribeEpic stores the detected version of the linked WFS service', (done) => {
+        const mock = new MockAdapter(axios);
+        mock.onGet(/AcceptVersions/).reply(200, '<wfs:WFS_Capabilities version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0"/>');
+        mock.onGet(/DescribeLayer/).reply(200, DESCRIBE_LAYERS.replace(/some\.geoserver\.org:80/g, 'detect.geoserver.org'));
+        const layer = {
+            type: 'wms',
+            url: 'base/web/client/test-resources/wms/DescribeLayers.xml',
+            visibility: true,
+            name: 'workspace:vector_layer',
+            title: 'workspace:vector_layer'
+        };
+        testEpic(addLayerAndDescribeEpic, 2, addLayerAndDescribe(layer), (actions) => {
+            mock.restore();
+            expect(actions.map(({ type }) => type).sort()).toEqual([ADD_LAYER, CHANGE_LAYER_PROPERTIES].sort());
+            const { newProperties } = actions.find(({ type }) => type === CHANGE_LAYER_PROPERTIES);
+            expect(newProperties.search).toEqual({
+                url: 'http://detect.geoserver.org/geoserver/wfs',
+                type: 'wfs',
+                typeName: 'workspace:vector_layer',
+                wfsVersion: '2.0.0'
+            });
+        }, { catalog: {} }, done);
     });
     it('addLayerAndDescribeEpic for wms layer with remoteTileGrids = true', (done) => {
         const layer = {
@@ -838,6 +909,7 @@ describe('catalog Epics', () => {
                         expect(action.newProperties.search).toExist();
                         expect(action.newProperties.search.url).toBe("http://some.geoserver.org:80/geoserver/wfs");
                         expect(action.newProperties.search.type).toBe("wfs");
+                        expect(action.newProperties.search.typeName).toBe("workspace:vector_layer");
                         expect(action.newProperties.tileGridStrategy).toEqual('custom');
                         expect(action.newProperties.tileGrids).toExist();
                         break;
@@ -1164,32 +1236,39 @@ describe('catalog Epics', () => {
                 visibility: true,
                 name: 'workspace:vector_layer',
                 title: 'workspace:vector_layer',
+                search: { wfsVersion: '2.0.0' },
                 bbox: {"crs": "EPSG:4326", "bounds": {"minx": "-103.87791475407893", "miny": "44.37246687108142", "maxx": "-103.62278893469492", "maxy": "44.50235105543566"}}
             };
-            mockAxios.onGet().reply(() => ([ 200, {
-                "elementFormDefault": "qualified",
-                "targetNamespace": "/geoserver/geoserver",
-                "targetPrefix": "gs",
-                "featureTypes": [
-                    {
-                        "typeName": "workspace:vector_layer",
-                        "properties": [
-                            {
-                                "name": "the_geom",
-                                "maxOccurs": 1,
-                                "minOccurs": 0,
-                                "nillable": true,
-                                "type": "gml:MultiPolygon",
-                                "localType": "MultiPolygon"
-                            }
-                        ]
-                    }
-                ]
-            } ]));
+            let requestUrl;
+            mockAxios.onGet().reply(({ url }) => {
+                requestUrl = url;
+                return [ 200, {
+                    "elementFormDefault": "qualified",
+                    "targetNamespace": "/geoserver/geoserver",
+                    "targetPrefix": "gs",
+                    "featureTypes": [
+                        {
+                            "typeName": "workspace:vector_layer",
+                            "properties": [
+                                {
+                                    "name": "the_geom",
+                                    "maxOccurs": 1,
+                                    "minOccurs": 0,
+                                    "nillable": true,
+                                    "type": "gml:MultiPolygon",
+                                    "localType": "MultiPolygon"
+                                }
+                            ]
+                        }
+                    ]
+                } ];
+            });
             const NUM_ACTIONS = 3;
             testEpic(addTimeoutEpic(addLayerAndDescribeEpic, 0), NUM_ACTIONS,
                 addLayerAndDescribe(layer),
                 (actions) => {
+                    expect(requestUrl).toContain('version=2.0.0');
+                    expect(requestUrl).toContain('typeNames=workspace%3Avector_layer');
                     expect(actions.length).toBe(NUM_ACTIONS);
                     actions.map((action) => {
                         switch (action.type) {
@@ -1538,6 +1617,35 @@ describe('catalog Epics', () => {
         });
     });
     describe('addLayersFromCatalogsEpic geojson', () => {
+        it('loads and saves a GeoJSON catalog using the configured title', (done) => {
+            const service = {
+                type: 'geojson',
+                title: 'GeoJSON source',
+                url: 'base/web/client/test-resources/geojson/example.geojson'
+            };
+            testEpic(recordSearchEpic, 6, textSearch({
+                format: service.type,
+                url: service.url,
+                text: '',
+                options: { service, isNewService: true }
+            }), actions => {
+                expect(actions.find(action => action.type === ADD_CATALOG_SERVICE).service).toEqual(service);
+                expect(actions.find(action => action.type === RECORD_LIST_LOADED).result.records[0].title).toBe(service.title);
+            }, {}, done);
+        });
+
+        it('rejects a source returning non-GeoJSON data without saving it', (done) => {
+            testEpic(recordSearchEpic, 3, textSearch({
+                format: 'geojson',
+                url: 'base/web/client/translations/data.en-US.json',
+                options: { isNewService: true }
+            }), actions => {
+                expect(actions.some(action => action.type === ADD_CATALOG_SERVICE)).toBe(false);
+                expect(actions.find(action => action.type === SHOW_NOTIFICATION).message).toBe('catalog.notification.invalidGeoJSON');
+                expect(actions[2]).toEqual({ type: SAVING_SERVICE, status: false });
+            }, {}, done);
+        });
+
         it('should add layer with title from geojson', (done) => {
             const NUM_ACTIONS = 1;
             testEpic(

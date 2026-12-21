@@ -53,17 +53,19 @@ import {
     userSelector
 } from '../selectors/security';
 
-import { getLayerWFSCapabilities, getXMLFeature } from '../observables/wfs';
+import { getLayerRequestVersion, getLayerWFSCapabilities, getTypeNameNamespaces, getXMLFeature } from '../observables/wfs';
 import { download } from '../observables/wps/download';
 import { referenceOutputExtractor, makeOutputsExtractor, getExecutionStatus  } from '../observables/wps/execute';
 
 import { mergeFiltersToOGC } from '../utils/FilterUtils';
-import { getByOutputFormat } from '../utils/FileFormatUtils';
-import { getLayerTitle } from '../utils/LayersUtils';
+import { getByOutputFormat, NETCDF_FORMAT } from '../utils/FileFormatUtils';
+import { getLayerTitle, getSearchUrl, getWFSLayerName } from '../utils/LayersUtils';
 import { bboxToFeatureGeometry } from '../utils/CoordinatesUtils';
 import { interceptOGCError } from '../utils/ObservableUtils';
 import requestBuilder from '../utils/ogc/WFS/RequestBuilder';
 import { toWKT } from '../utils/ogc/WKT';
+import { currentTimeSelector, offsetTimeSelector, offsetEnabledSelector, getLayerStaticDimension } from '../selectors/dimension';
+import { buildTemporalFilter } from '../utils/LayerDownloadUtils';
 import {extractGeometryAttributeName} from "../utils/WFSLayerUtils";
 
 const DOWNLOAD_FORMATS_LOOKUP = {
@@ -86,7 +88,15 @@ const DOWNLOAD_FORMATS_LOOKUP = {
     "excel2007": "excel2007"
 };
 
-const { getFeature: getFilterFeature, query, sortBy, propertyName } = requestBuilder({ wfsVersion: "1.1.0" });
+const requestBuilders = {
+    "1.1.0": requestBuilder({ wfsVersion: "1.1.0" }),
+    "2.0.0": requestBuilder({ wfsVersion: "2.0.0" })
+};
+// the filter is extracted from the request, so it declares the namespaces it uses
+const FILTER_NAMESPACES = {
+    "1.1.0": ['xmlns:ogc="http://www.opengis.net/ogc"', 'xmlns:gml="http://www.opengis.net/gml"'],
+    "2.0.0": ['xmlns:fes="http://www.opengis.net/fes/2.0"', 'xmlns:gml="http://www.opengis.net/gml/3.2"']
+};
 const getCQLFilterFromLayer = (layer = {}) => {
     const params = layer?.params ?? {};
     return params?.[Object.keys(params).find((k) => k?.toLowerCase() === "cql_filter")];
@@ -96,21 +106,34 @@ const hasOutputFormat = (data) => {
     const operation = get(data, "WFS_Capabilities.OperationsMetadata.Operation");
     const getFeature = find(operation, function(o) { return o.name === 'GetFeature'; });
     const parameter = get(getFeature, "Parameter");
-    const outputFormatValue = find(parameter, function(o) { return o.name === 'outputFormat'; }).Value;
+    const outputFormat = find(parameter, function(o) { return o.name === 'outputFormat'; });
+    // OWS 1.1 (WFS 2.0) lists the values inside AllowedValues, OWS 1.0 (WFS 1.1.0) directly in the parameter
+    const outputFormatValue = outputFormat.Value ?? outputFormat.AllowedValues?.Value;
     const pickedObj = pick(DOWNLOAD_FORMATS_LOOKUP, outputFormatValue);
     return toPairs(pickedObj).map(([prop, value]) => ({ name: prop, label: value }));
 };
 
-const getWFSFeature = ({ url, filterObj = {}, layerFilter, layer, viewportFilter, downloadOptions = {}, options } = {}) => {
+const getWFSFeature = ({ url, filterObj = {}, layerFilter, layer, viewportFilter, temporalFilter, downloadOptions = {}, options } = {}) => {
     const { sortOptions, propertyNames } = options;
+    const version = getLayerRequestVersion(layer);
+    const { getFeature: getFilterFeature, query, sortBy, propertyName } = requestBuilders[version];
 
     const cqlFilter = getCQLFilterFromLayer(layer);
-    const data = mergeFiltersToOGC({ ogcVersion: '1.1.0', addXmlnsToRoot: true, xmlnsToAdd: ['xmlns:ogc="http://www.opengis.net/ogc"', 'xmlns:gml="http://www.opengis.net/gml"'] }, downloadOptions.downloadFilteredDataSet ? layerFilter : {}, downloadOptions.downloadFilteredDataSet ? filterObj : {}, viewportFilter, cqlFilter);
+    const data = mergeFiltersToOGC(
+        { ogcVersion: version, addXmlnsToRoot: true, xmlnsToAdd: FILTER_NAMESPACES[version] },
+        downloadOptions.downloadFilteredDataSet ? layerFilter : {},
+        downloadOptions.downloadFilteredDataSet ? filterObj : {},
+        viewportFilter,
+        cqlFilter,
+        temporalFilter
+    );
 
-    return getXMLFeature(url, getFilterFeature(query(
-        filterObj.featureTypeName, [...(sortOptions ? [sortBy(sortOptions.sortBy, sortOptions.sortOrder)] : []), ...(propertyNames ? [propertyName(propertyNames)] : []), ...(data ? castArray(data) : [])],
-        { srsName: downloadOptions.selectedSrs })
-    ), options, downloadOptions.selectedFormat);
+    return getTypeNameNamespaces({ ...layer, name: filterObj.featureTypeName ?? layer?.name })
+        .switchMap(namespaces => getXMLFeature(url, getFilterFeature(query(
+            filterObj.featureTypeName, [...(sortOptions ? [sortBy(sortOptions.sortBy, sortOptions.sortOrder)] : []), ...(propertyNames ? [propertyName(propertyNames)] : []), ...(data ? castArray(data) : [])],
+            { srsName: downloadOptions.selectedSrs }),
+        { namespaces }
+        ), options, downloadOptions.selectedFormat));
 
 };
 
@@ -256,7 +279,7 @@ export const openDownloadTool = (action$) =>
             return Rx.Observable.from([
                 toggleControl("layerdownload"),
                 onDownloadOptionChange("singlePage", false),
-                ...(action.layer.search?.url ? [createQuery(action.layer.url, {featureTypeName: action.layer.name})] : [])
+                ...(action.layer.search?.url ? [createQuery(getSearchUrl(action.layer), {featureTypeName: getWFSLayerName(action.layer)})] : [])
             ]);
         });
 export const fetchFormatsWFSDownload = (action$) =>
@@ -277,6 +300,19 @@ export const fetchFormatsWFSDownload = (action$) =>
                     );
                 });
         });
+
+const getTimeLayerParams = (state, action, layer) => {
+    const currentTime = currentTimeSelector(state);
+    const offsetTime = offsetTimeSelector(state);
+    const offsetEnabled = offsetEnabledSelector(state);
+    const hasTimeDim = !!getLayerStaticDimension(layer, 'time');
+    const isVectorLayer = !!layer.search?.url;
+    const timeParam = hasTimeDim && currentTime ? (offsetEnabled && offsetTime ? `${currentTime}/${offsetTime}` : currentTime) : undefined;
+    const timeAttribute = hasTimeDim && currentTime ? (action.downloadOptions?.timeAttribute || 'time') : null;
+    const temporalFilter = buildTemporalFilter({ timeAttribute, currentTime, offsetTime, offsetEnabled });
+    return {isVectorLayer, timeParam, temporalFilter};
+};
+
 export const startFeatureExportDownload = (action$, store) =>
     action$.ofType(DOWNLOAD_FEATURES).switchMap(action => {
         const state = store.getState();
@@ -289,23 +325,25 @@ export const startFeatureExportDownload = (action$, store) =>
 
         const mapBbox = mapBboxSelector(state);
         const currentLocale = currentLocaleSelector(state);
-        const geometryAttribute = extractGeometryAttributeName(layerDescribeSelector(state, layer.name));
+        const geometryAttribute = extractGeometryAttributeName(layerDescribeSelector(state, getWFSLayerName(layer)));
         const propertyNames = action.downloadOptions.propertyName ? [
             ...(geometryAttribute ? [geometryAttribute] : []),
             ...action.downloadOptions.propertyName
         ] : null;
         const { layerFilter } = layer;
-
+        const {isVectorLayer, timeParam, temporalFilter} = getTimeLayerParams(state, action, layer);
         const wfsFlow = () => getWFSFeature({
-            url: action.url,
+            url: getSearchUrl(layer) || action.url,
             downloadOptions: action.downloadOptions,
             filterObj: isNil(action.filterObj) ? {} : action.filterObj,
             layer,
             layerFilter,
             viewportFilter: getViewportFilter(action.downloadOptions.cropDataSet, mapBbox, geometryAttribute),
+            temporalFilter: temporalFilter?.ogcFilterObj,
             options: {
                 pagination: !virtualScroll && get(action, "downloadOptions.singlePage") ? action.filterObj && action.filterObj.pagination : null,
-                propertyNames
+                propertyNames,
+                params: timeParam ? { time: timeParam } : undefined
             }
         })
             .do(({ data, headers }) => {
@@ -319,17 +357,19 @@ export const startFeatureExportDownload = (action$, store) =>
             .catch(() => {
                 // check here
                 return getWFSFeature({
-                    url: action.url,
+                    url: getSearchUrl(layer) || action.url,
                     downloadOptions: action.downloadOptions,
                     filterObj: action.filterObj,
                     layer,
                     layerFilter,
                     viewportFilter: getViewportFilter(action.downloadOptions.cropDataSet, mapBbox, geometryAttribute),
+                    temporalFilter: temporalFilter?.ogcFilterObj,
                     options: {
                         pagination: !virtualScroll && get(action, "downloadOptions.singlePage") ? action.filterObj && action.filterObj.pagination : null,
                         sortOptions: getDefaultSortOptions(getFirstAttribute(store.getState())),
                         propertyNames: action.downloadOptions.propertyName ? [...action.downloadOptions.propertyName,
-                            ...(geometryAttribute ? [geometryAttribute] : [])] : null
+                            ...(geometryAttribute ? [geometryAttribute] : [])] : null,
+                        params: timeParam ? { time: timeParam } : undefined
                     }
                 }).do(({ data, headers }) => {
                     if (headers["content-type"] === "application/xml") { // TODO add expected mimetypes in the case you want application/dxf
@@ -356,25 +396,39 @@ export const startFeatureExportDownload = (action$, store) =>
             );
 
         const wpsFlow = () => {
-            const isVectorLayer = !!layer.search?.url;
             const cropToROI = action.downloadOptions.cropDataSet && !!mapBbox && !!mapBbox.bounds;
             const cqlFilter = getCQLFilterFromLayer(layer);
-            const filterData = mergeFiltersToOGC({
-                ogcVersion: '1.1.0',
-                addXmlnsToRoot: true,
-                xmlnsToAdd: ['xmlns:ogc="http://www.opengis.net/ogc"', 'xmlns:gml="http://www.opengis.net/gml"']
-            }, layer.layerFilter, action.filterObj, cqlFilter);
+
+            const getOGCDataFilter = (tempFilter) => {
+                const filterXml = mergeFiltersToOGC(
+                    {
+                        ogcVersion: '1.1.0',
+                        addXmlnsToRoot: true,
+                        xmlnsToAdd: ['xmlns:ogc="http://www.opengis.net/ogc"', 'xmlns:gml="http://www.opengis.net/gml"']
+                    },
+                    action.downloadOptions.downloadFilteredDataSet ? layer.layerFilter : {},
+                    action.downloadOptions.downloadFilteredDataSet ? action.filterObj : {},
+                    cqlFilter,
+                    tempFilter?.ogcFilterObj
+                );
+
+                return !isEmpty(filterXml) ? {
+                    type: 'TEXT',
+                    data: { mimeType: 'text/xml; subtype=filter/1.1', data: filterXml }
+                } : undefined;
+            };
+
+            const dataFilter = getOGCDataFilter(temporalFilter);
+            const isNetCDF = action.downloadOptions.selectedFormat === NETCDF_FORMAT;
+            const hasWriteParameters = !isNetCDF && !isVectorLayer && (action.downloadOptions.tileWidth || action.downloadOptions.tileHeight || action.downloadOptions.compression);
             const wpsDownloadOptions = {
-                layerName: layer.name,
+                layerName: getWFSLayerName(layer),
                 outputFormat: action.downloadOptions.selectedFormat,
                 asynchronous: true,
                 outputAsReference: true,
                 targetCRS: action.downloadOptions.selectedSrs && action.downloadOptions.selectedSrs !== 'native' ? action.downloadOptions.selectedSrs : undefined,
                 cropToROI,
-                dataFilter: action.downloadOptions.downloadFilteredDataSet && !isEmpty(filterData) ? {
-                    type: 'TEXT',
-                    data: { mimeType: 'text/xml; subtype=filter/1.1', data: filterData }
-                } : undefined,
+                dataFilter,
                 ROI: cropToROI ? {
                     type: 'TEXT',
                     data: {
@@ -383,14 +437,14 @@ export const startFeatureExportDownload = (action$, store) =>
                     }
                 } : undefined,
                 roiCRS: cropToROI ? (mapBbox.crs || 'EPSG:4326') : undefined,
-                writeParameters: {
+                writeParameters: hasWriteParameters ? {
                     ...(action.downloadOptions.tileWidth ? {tilewidth: action.downloadOptions.tileWidth} : {}),
                     ...(action.downloadOptions.tileHeight ? {tileheight: action.downloadOptions.tileHeight} : {}),
                     ...(action.downloadOptions.compression ? {
                         compression: action.downloadOptions.compression,
                         ...(action.downloadOptions.quality ? {quality: action.downloadOptions.quality} : {})
                     } : {})
-                },
+                } : undefined,
                 notifyDownloadEstimatorSuccess: true,
                 attribute: isVectorLayer && propertyNames ? propertyNames : undefined
             };

@@ -795,6 +795,10 @@ describe('PrintUtils', () => {
         expect(params).toExist();
         expect(params.TILED).toBe(true);
     });
+    it('omits GeoServer print parameters for QGIS', () => {
+        expect(getPrintVendorParams({ ...layer, serverType: 'qgis' })).toEqual({});
+        expect(getPrintVendorParams({ ...layer, serverType: 'geoserver' })).toEqual({ TILED: true });
+    });
     it('getPrintVendorParams no-vendor', () => {
         const params = getPrintVendorParams(noVendorLayer);
         expect(params).toExist();
@@ -1186,7 +1190,7 @@ describe('PrintUtils', () => {
                     center: [10, 20],
                     name: "layer 01",
                     credits: {
-                        title: 'OSM Simple Light | Rendering <a href="https://www.geo-solutions.it/">GeoSolutions</a> | Data © <a href="http://www.openstreetmap.org/">OpenStreetMap</a> contributors, <a href="http://www.openstreetmap.org/copyright">ODbL</a>'
+                        title: 'OSM Simple Light | Rendering <a href="https://www.geosolutionsgroup.com/">GeoSolutions</a> | Data © <a href="http://www.openstreetmap.org/">OpenStreetMap</a> contributors, <a href="http://www.openstreetmap.org/copyright">ODbL</a>'
                     }
                 };
                 const parsedCreditTxt = parseCreditRemovingTagsOrSymbol(layerObj.credits.title);
@@ -1197,7 +1201,7 @@ describe('PrintUtils', () => {
                     center: [10, 20],
                     name: "layer 01",
                     credits: {
-                        title: 'OSM Simple Light | Rendering <a href="https://www.geo-solutions.it/">GeoSolutions</a> | Data © <a href="http://www.openstreetmap.org/">OpenStreetMap</a> contributors, <a href="http://www.openstreetmap.org/copyright">ODbL</a>'
+                        title: 'OSM Simple Light | Rendering <a href="https://www.geosolutionsgroup.com/">GeoSolutions</a> | Data © <a href="http://www.openstreetmap.org/">OpenStreetMap</a> contributors, <a href="http://www.openstreetmap.org/copyright">ODbL</a>'
                     }
                 },
                 {
@@ -1237,7 +1241,7 @@ describe('PrintUtils', () => {
                 const layersArr = [{
                     center: [10, 20],
                     name: "layer 01",
-                    attribution: 'OSM Simple Light | Rendering <a href="https://www.geo-solutions.it/">GeoSolutions</a> | Data © <a href="http://www.openstreetmap.org/">OpenStreetMap</a> contributors, <a href="http://www.openstreetmap.org/copyright">ODbL</a>'
+                    attribution: 'OSM Simple Light | Rendering <a href="https://www.geosolutionsgroup.com/">GeoSolutions</a> | Data © <a href="http://www.openstreetmap.org/">OpenStreetMap</a> contributors, <a href="http://www.openstreetmap.org/copyright">ODbL</a>'
                 },
                 {
                     center: [10, 30],

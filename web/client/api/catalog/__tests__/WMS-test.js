@@ -13,6 +13,16 @@ import {
 } from '../WMS';
 
 describe('Test correctness of the WMS APIs', () => {
+    it('inherits the configured QGIS server type and feature info options from the service', () => {
+        const records = getCatalogRecords({
+            records: [{ Name: 'trees', Title: 'Trees' }]
+        }, { url: '/ows' });
+        const layer = getLayerFromRecord(records[0], {
+            service: { layerOptions: { serverType: 'qgis', featureInfo: { buffer: 5, maxItems: 25 } } }
+        });
+        expect(layer.serverType).toBe('qgis');
+        expect(layer.featureInfo).toEqual({ buffer: 5, maxItems: 25 });
+    });
 
     it('wms dimensions without values', () => {
         const records = getCatalogRecords({
@@ -98,6 +108,32 @@ describe('Test correctness of the WMS APIs', () => {
         const layer = getLayerFromRecord(records[0]);
         expect(layer.tileSize).toBe(512);
         expect(layer.serverType).toBe("no-vendor");
+    });
+    it('merges nested search layer options by precedence', () => {
+        const records = getCatalogRecords({
+            records: [{}],
+            layerOptions: {
+                search: {url: 'record-url', recordValue: true}
+            }
+        }, {
+            url: 'http://sample'
+        });
+        const layer = getLayerFromRecord(records[0], {
+            layerBaseConfig: {
+                search: {url: 'base-url', baseValue: true}
+            },
+            service: {
+                layerOptions: {
+                    search: {url: 'service-url', serviceValue: true}
+                }
+            }
+        });
+        expect(layer.search).toEqual({
+            url: 'record-url',
+            baseValue: true,
+            serviceValue: true,
+            recordValue: true
+        });
     });
 
     it('wms feature info layer options preserve catalog info format', () => {

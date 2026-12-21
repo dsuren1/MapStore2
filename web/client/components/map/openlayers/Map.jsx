@@ -35,10 +35,11 @@ import 'ol/ol.css';
 import './mapstore-ol-overrides.css';
 import Feature from "ol/Feature";
 import RenderFeature from "ol/render/Feature";
+import withBatchedLayerLoading from '../enhancers/withBatchedLayerLoading';
 
 const geoJSONFormat = new GeoJSON();
 
-class OpenlayersMap extends React.Component {
+export class OpenlayersMap extends React.Component {
     static propTypes = {
         id: PropTypes.string,
         document: PropTypes.object,
@@ -153,7 +154,7 @@ class OpenlayersMap extends React.Component {
             layers: [],
             controls: controls,
             interactions: interactions,
-            maxTilesLoading: Infinity,
+            maxTilesLoading: this.props.mapOptions?.maxTilesLoading ?? Infinity,
             target: this.getDocument().getElementById(this.props.id) || `${this.props.id}`,
             view: this.createView(center, Math.round(this.props.zoom), this.props.projection, this.props.mapOptions && this.props.mapOptions.view, this.props.limits)
         });
@@ -216,6 +217,7 @@ class OpenlayersMap extends React.Component {
                         z: this.getElevation(event.coordinate, event.pixel)
                     },
                     rawPos: event.coordinate.slice(),
+                    resolution: map.getView().getResolution(),
                     modifiers: {
                         alt: event.originalEvent.altKey,
                         ctrl: event.originalEvent.ctrlKey,
@@ -287,8 +289,8 @@ class OpenlayersMap extends React.Component {
             }, 0);
         }
 
-        if (this.map && ((this.props.projection !== newProps.projection) || this.haveResolutionsChanged(newProps)) || this.haveRotationChanged(newProps) || this.props.limits !== newProps.limits) {
-            if (this.props.projection !== newProps.projection || this.props.limits !== newProps.limits || this.haveRotationChanged(newProps) || (this.haveResolutionsChanged(newProps) || this.props.editScale)) {
+        if (this.map && ((this.props.projection !== newProps.projection) || this.haveResolutionsChanged(newProps) || this.haveRotationChanged(newProps) || !isEqual(this.props.limits, newProps.limits))) {
+            if (this.props.projection !== newProps.projection || !isEqual(this.props.limits, newProps.limits) || this.haveRotationChanged(newProps) || (this.haveResolutionsChanged(newProps) || this.props.editScale)) {
                 let mapProjection = newProps.projection;
                 const center = reproject([
                     newProps.center.x,
@@ -760,4 +762,4 @@ class OpenlayersMap extends React.Component {
     };
 }
 
-export default OpenlayersMap;
+export default withBatchedLayerLoading(OpenlayersMap);

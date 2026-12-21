@@ -8,7 +8,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import PropTypes from 'prop-types';
 import castArray from 'lodash/castArray';
-import { buildServiceUrl } from '../../../utils/CatalogUtils';
+import { buildServiceUrl, getCatalogSearchErrorMessage, getCatalogLayerErrorMessage } from '../../../utils/CatalogUtils';
 import defaultAPI from '../../../api/catalog';
 import { Alert, Glyphicon } from 'react-bootstrap';
 import Message from '../../I18N/Message';
@@ -64,10 +64,12 @@ const shouldPreserveCurrentRequest = ({
 const Catalog = ({
     serviceTypes = [
         { name: "csw", label: "CSW" },
+        { name: "cog", label: "COG" },
         { name: "wms", label: "WMS" },
         { name: "wmts", label: "WMTS" },
         { name: "tms", label: "TMS", allowedProviders: DEFAULT_ALLOWED_PROVIDERS },
         { name: "wfs", label: "WFS" },
+        { name: "geojson", label: "GeoJSON" },
         { name: "3dtiles", label: "3D Tiles" },
         { name: "model", label: "IFC Model" },
         { name: "arcgis", label: "ArcGIS" },
@@ -223,16 +225,17 @@ const Catalog = ({
             return (
                 <div className="_padding-sm">
                     <Alert bsStyle="danger">
-                        <Message msgId={"catalog.error"} />
+                        <Message msgId={getCatalogLayerErrorMessage(layerError)} />
                     </Alert>
                 </div>
             );
         }
         if (loadingError) {
+            const { message, values } = getCatalogSearchErrorMessage(loadingError);
             return (
                 <div className="_padding-sm">
                     <Alert bsStyle="danger">
-                        <Message msgId={"catalog.error"} />
+                        <Message msgId={message} msgParams={values} />
                     </Alert>
                 </div>
             );

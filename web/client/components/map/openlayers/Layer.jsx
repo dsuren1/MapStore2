@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { bindVectorSourceEvents } from '../../../utils/openlayers/LayerRefresh';
 import PropTypes from 'prop-types';
 import React from 'react';
 import Layers from '../../../utils/openlayers/Layers';
@@ -78,6 +79,10 @@ export default class OpenlayersLayer extends React.Component {
     }
 
     componentWillUnmount() {
+        // Removing a layer from the map does not remove its source listeners.
+        // Stop following source replacements and detach load/error handlers so
+        // pending requests cannot notify this component after it unmounts.
+        this.unbindVectorSourceEvents?.();
         if (this.layer && this.props.map) {
             if (this.tileLoadEndStream$) {
                 this.tileLoadEndStream$.complete();
@@ -232,8 +237,12 @@ export default class OpenlayersLayer extends React.Component {
      * @param {Object} options layer options, can be a single layer or a group of layers
      * @param {*} callback
      */
+    getCoalesceGroupIds = (options) => {
+        return (options && options._coalesceGroupIds) || [options && options.id];
+    };
+
     forEachCoalesceGroupId = (options, callback) => {
-        ((options && options._coalesceGroupIds) || [options && options.id]).forEach(callback);
+        this.getCoalesceGroupIds(options).forEach(callback);
     };
 
     addLayer = (options) => {
@@ -248,7 +257,7 @@ export default class OpenlayersLayer extends React.Component {
             }
             this.layer.getSource().on('tileloadstart', () => {
                 if (this.tilestoload === 0) {
-                    this.forEachCoalesceGroupId(options, (id) => this.props.onLayerLoading(id));
+                    this.props.onLayerLoading(this.getCoalesceGroupIds(options));
                     this.tilestoload++;
                 } else {
                     this.tilestoload++;
@@ -270,17 +279,16 @@ export default class OpenlayersLayer extends React.Component {
             });
 
             tileLoadEndStream$
-                .bufferWhen(() => tileStopStream$)
+                .bufferWhen(() => tileStopStream$.debounceTime(50))
                 .subscribe({
                     next: (tileEvents) => {
                         const errors = tileEvents.filter(e => e.type === 'tileloaderror');
+                        const ids = this.getCoalesceGroupIds(options);
                         if (errors.length > 0 && (options && !options.hideErrors || !options)) {
-                            this.forEachCoalesceGroupId(options, (id) => {
-                                this.props.onLayerLoad(id, {error: true});
-                                this.props.onLayerError(id, tileEvents.length, errors.length);
-                            });
+                            this.props.onLayerLoad(ids, {error: true});
+                            this.props.onLayerError(ids, tileEvents.length, errors.length);
                         } else {
-                            this.forEachCoalesceGroupId(options, (id) => this.props.onLayerLoad(id));
+                            this.props.onLayerLoad(ids);
                         }
                     }
                 });
@@ -293,7 +301,7 @@ export default class OpenlayersLayer extends React.Component {
 
             this.layer.getSource().on('imageloadstart', () => {
                 if (this.imagestoload === 0) {
-                    this.forEachCoalesceGroupId(options, (id) => this.props.onLayerLoading(id));
+                    this.props.onLayerLoading(this.getCoalesceGroupIds(options));
                     this.imagestoload++;
                 } else {
                     this.imagestoload++;
@@ -315,19 +323,18 @@ export default class OpenlayersLayer extends React.Component {
             });
 
             imageLoadEndStream$
-                .bufferWhen(() => imageStopStream$)
+                .bufferWhen(() => imageStopStream$.debounceTime(50))
                 .subscribe({
                     next: (imageEvents) => {
                         const errors = imageEvents.filter(e => e.type === 'imageloaderror');
+                        const ids = this.getCoalesceGroupIds(options);
                         if (errors.length > 0) {
-                            this.forEachCoalesceGroupId(options, (id) => {
-                                this.props.onLayerLoad(id, {error: true});
-                                if (options && !options.hideErrors || !options) {
-                                    this.props.onLayerError(id, imageEvents.length, errors.length);
-                                }
-                            });
+                            this.props.onLayerLoad(ids, {error: true});
+                            if (options && !options.hideErrors || !options) {
+                                this.props.onLayerError(ids, imageEvents.length, errors.length);
+                            }
                         } else {
-                            this.forEachCoalesceGroupId(options, (id) => this.props.onLayerLoad(id));
+                            this.props.onLayerLoad(ids);
                         }
                     }
                 });
@@ -335,28 +342,13 @@ export default class OpenlayersLayer extends React.Component {
             this.imageLoadEndStream$ = imageLoadEndStream$;
             this.imageStopStream$ = imageStopStream$;
 
-            this.layer.getSource().on('vectorerror', () => {
-                this.props.onLayerLoad(options.id, {error: true});
-            });
-            this.featurestoload = 0;
-            this.layer.getSource().on('featuresloadstart', () => {
-                if (this.featurestoload === 0) {
-                    this.props.onLayerLoading(options.id);
-                }
-                this.featurestoload++;
-            });
-            this.layer.getSource().on('featuresloadend', () => {
-                this.featurestoload--;
-                if (this.featurestoload === 0) {
-                    this.props.onLayerLoad(options.id);
-                }
-            });
-            this.layer.getSource().on('featuresloaderror', () => {
-                this.featurestoload--;
-                if (this.featurestoload === 0) {
-                    this.props.onLayerLoad(options.id, {error: true});
-                }
-            });
+            // addLayer also runs when updateLayer replaces the layer instance;
+            // detach the previous layer's listeners before binding the new one.
+            this.unbindVectorSourceEvents?.();
+            this.unbindVectorSourceEvents = bindVectorSourceEvents(this.layer, {
+                onLoading: () => this.props.onLayerLoading(options.id),
+                onLoad: failed => failed ? this.props.onLayerLoad(options.id, { error: true }) : this.props.onLayerLoad(options.id)
+            }, this.props.type !== 'vector');
 
             if (options.refresh) {
                 let counter = 0;

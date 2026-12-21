@@ -6,12 +6,15 @@
  * LICENSE file in the root directory of this source tree.
  */
 import expect from 'expect';
+import cloneDeep from 'lodash/cloneDeep';
 import { v1 as uuidv1 } from 'uuid';
 import * as LayersUtils from '../LayersUtils';
+import ConfigUtils from '../ConfigUtils';
 import { readZip, shpToGeoJSON } from '../FileUtils';
 import axios from '../../libs/ajax';
+import { DEFAULT_DOCUMENTS_FEATURE_INFO } from '../FeatureInfoAttributeUtils';
 
-const { extractTileMatrixSetFromLayers, splitMapAndLayers, flattenGroups, getTitle, isBackgroundCompatibleWithProjection} = LayersUtils;
+const { extractTileMatrixSetFromLayers, splitMapAndLayers, flattenGroups, getTitle, isBackgroundCompatibleWithProjection, normalizeLayer } = LayersUtils;
 const typeV1 = "empty";
 const emptyBackground = {
     type: typeV1
@@ -32,6 +35,153 @@ const noVendorWmsLayer = {
     type: 'wms',
     serverType: 'no-vendor'
 };
+
+describe('addTileMatrixFromSourcesToLayers', () => {
+    const tileMatrixSet = {
+        'ows:Identifier': 'EPSG:4326',
+        'ows:SupportedCRS': 'urn:ogc:def:crs:EPSG::4326',
+        TileMatrix: [{ 'ows:Identifier': 'EPSG:4326:0' }]
+    };
+    const sources = {
+        '/wmts': {
+            tileMatrixSet: {
+                'EPSG:4326': tileMatrixSet,
+                custom: { ...tileMatrixSet, 'ows:Identifier': 'custom' }
+            }
+        }
+    };
+
+    it('restores multiple linked matrix sets and preserves layer options, limits and order', () => {
+        const layers = [{
+            id: 'wmts',
+            type: 'wmts',
+            url: '/tiles',
+            capabilitiesURL: '/wmts',
+            opacity: 0.5,
+            availableTileMatrixSets: {
+                'EPSG:4326': {
+                    crs: 'EPSG:4326',
+                    limits: [{ identifier: 'EPSG:4326:0', ranges: { cols: { min: 0, max: 0 } } }],
+                    tileMatrixSetLink: "sources['/wmts'].tileMatrixSet['EPSG:4326']"
+                },
+                custom: { crs: 'EPSG:4326', tileMatrixSetLink: "sources['/wmts'].tileMatrixSet['custom']" }
+            }
+        }, { id: 'wms', type: 'wms', url: '/wms' }];
+        const originalLayers = cloneDeep(layers);
+        const originalSources = cloneDeep(sources);
+        const restored = LayersUtils.addTileMatrixFromSourcesToLayers(sources, layers);
+
+        expect(restored).toEqual([{
+            ...layers[0],
+            availableTileMatrixSets: {
+                'EPSG:4326': { ...layers[0].availableTileMatrixSets['EPSG:4326'], tileMatrixSet },
+                custom: { ...layers[0].availableTileMatrixSets.custom, tileMatrixSet: sources['/wmts'].tileMatrixSet.custom }
+            }
+        }, layers[1]]);
+        expect(layers).toEqual(originalLayers);
+        expect(sources).toEqual(originalSources);
+    });
+
+    [ ['EPSG:4326'], { 'EPSG:4326': [] } ].forEach(matrixIds => {
+        it(`restores legacy ${Array.isArray(matrixIds) ? 'array' : 'object'} references without mutating layers`, () => {
+            const layers = [{ id: 'wmts', url: ['/wmts'], tileMatrixSet: true, matrixIds }];
+            const original = cloneDeep(layers);
+            const restored = LayersUtils.addTileMatrixFromSourcesToLayers(sources, layers);
+
+            expect(restored[0].availableTileMatrixSets).toEqual({
+                'EPSG:4326': { crs: 'EPSG:4326', tileMatrixSet }
+            });
+            expect(restored[0].matrixIds).toEqual(matrixIds);
+            expect(layers).toEqual(original);
+        });
+    });
+
+    it('keeps inline definitions when no matching source exists', () => {
+        const layers = [{
+            id: 'wmts', url: '/other',
+            availableTileMatrixSets: { 'EPSG:4326': { crs: 'EPSG:4326', tileMatrixSet } }
+        }];
+        expect(LayersUtils.addTileMatrixFromSourcesToLayers(sources, layers)).toEqual(layers);
+    });
+
+    it('returns the original layers without sources and handles absent or empty layers', () => {
+        const layers = [{ id: 'wms', type: 'wms' }];
+        expect(LayersUtils.addTileMatrixFromSourcesToLayers(undefined, layers)).toBe(layers);
+        expect(LayersUtils.addTileMatrixFromSourcesToLayers(null, layers)).toBe(layers);
+        expect(LayersUtils.addTileMatrixFromSourcesToLayers(sources, undefined)).toBe(undefined);
+        expect(LayersUtils.addTileMatrixFromSourcesToLayers(sources, [])).toEqual([]);
+    });
+});
+
+describe('legacy tile matrix placeholders', () => {
+    [true, 'PM'].forEach(tileMatrixSet => {
+        it(`handles ${tileMatrixSet} without treating it as an inline matrix array`, () => {
+            expect(LayersUtils.updateAvailableTileMatrixSetsOptions({
+                id: 'wmts', matrixIds: ['PM'], tileMatrixSet
+            })).toEqual({ id: 'wmts' });
+        });
+    });
+    it('extracts sources safely when a layer has no resolved matrix definitions', () => {
+        expect(LayersUtils.extractSourcesFromLayers([
+            { id: 'wmts', url: '/wmts', tileMatrixSet: true, matrixIds: ['PM'] }
+        ])).toEqual({ '/wmts': { tileMatrixSet: {} } });
+    });
+});
+
+describe('isGeoServer', () => {
+    it('preserves the GeoServer default for layers without a server type', () => {
+        expect(LayersUtils.isGeoServer()).toBe(true);
+        expect(LayersUtils.isGeoServer({})).toBe(true);
+        expect(LayersUtils.isGeoServer({ serverType: LayersUtils.ServerTypes.GEOSERVER })).toBe(true);
+    });
+    [LayersUtils.ServerTypes.QGIS, LayersUtils.ServerTypes.NO_VENDOR, 'other'].forEach(serverType => {
+        it(`does not use GeoServer extensions for ${serverType}`, () => {
+            expect(LayersUtils.isGeoServer({ serverType })).toBe(false);
+            expect(LayersUtils.getWMSVendorParams({ serverType })).toEqual({});
+        });
+    });
+    it('preserves the GeoServer tiled options', () => {
+        const layer = { serverType: LayersUtils.ServerTypes.GEOSERVER };
+        expect(LayersUtils.getWMSVendorParams(layer)).toEqual({ TILED: true });
+        expect(LayersUtils.getWMSVendorParams({ ...layer, singleTile: true })).toEqual({ TILED: false });
+        expect(LayersUtils.getWMSVendorParams({ ...layer, tiled: false })).toEqual({ TILED: false });
+    });
+});
+
+describe('getWFSLayerName', () => {
+    it('uses a linked WFS type name only for WMS layers', () => {
+        expect(LayersUtils.getWFSLayerName({
+            type: 'wms',
+            name: 'workspace:wms-name',
+            search: {typeName: 'workspace:wfs-name'}
+        })).toBe('workspace:wfs-name');
+        expect(LayersUtils.getWFSLayerName({
+            type: 'wfs',
+            name: 'workspace:native-name',
+            search: {typeName: 'workspace:ignored'}
+        })).toBe('workspace:native-name');
+    });
+    it('falls back to layer.name for legacy WMS configurations', () => {
+        expect(LayersUtils.getWFSLayerName({
+            type: 'wms',
+            name: 'workspace:legacy-name',
+            search: {url: 'wfs-url'}
+        })).toBe('workspace:legacy-name');
+    });
+    it('does not replace an explicitly empty linked WFS type name', () => {
+        expect(LayersUtils.getWFSLayerName({
+            type: 'wms',
+            name: 'workspace:wms-name',
+            search: {typeName: ''}
+        })).toBe('');
+    });
+});
+describe('getSearchUrl', () => {
+    it('falls back only when the linked WFS URL is missing', () => {
+        expect(LayersUtils.getSearchUrl({url: 'wms-url', search: {type: 'wfs'}})).toBe('wms-url');
+        expect(LayersUtils.getSearchUrl({url: 'wms-url', search: {type: 'wfs', url: ''}})).toBe('');
+    });
+});
 const groupsExample = [{
     "id": "first",
     "title": "first",
@@ -51,7 +201,7 @@ const groupsExample = [{
                             "id": "topp:states__6",
                             "format": "image/png8",
                             "search": {
-                                "url": "https://demo.geo-solutions.it:443/geoserver/wfs",
+                                "url": "https://gs-stable.geosolutionsgroup.com:443/geoserver/wfs",
                                 "type": "wfs"
                             },
                             "name": "topp:states",
@@ -59,7 +209,7 @@ const groupsExample = [{
                             "description": "This is some census data on the states.",
                             "title": "USA Population",
                             "type": "wms",
-                            "url": "https://demo.geo-solutions.it:443/geoserver/wms",
+                            "url": "https://gs-stable.geosolutionsgroup.com:443/geoserver/wms",
                             "bbox": {
                                 "crs": "EPSG:4326",
                                 "bounds": {
@@ -75,7 +225,7 @@ const groupsExample = [{
                             "dimensions": [],
                             "hideLoading": false,
                             "handleClickOnLayer": false,
-                            "catalogURL": "https://demo.geo-solutions.it/geoserver/csw?request=GetRecordById&service=CSW&version=2.0.2&elementSetName=full&id=topp:states",
+                            "catalogURL": "https://gs-stable.geosolutionsgroup.com/geoserver/csw?request=GetRecordById&service=CSW&version=2.0.2&elementSetName=full&id=topp:states",
                             "useForElevation": false,
                             "hidden": false,
                             "params": {
@@ -1172,6 +1322,26 @@ describe('LayersUtils', () => {
             url: 'http://url/'
         })).toEqual({});
     });
+    describe('getAuthenticationParam with request rules', () => {
+        afterEach(() => {
+            ConfigUtils.setConfigProp('requestsConfigurationRules', null);
+        });
+        it('adds the rule parameters when the rule applies to every URL of the layer', () => {
+            ConfigUtils.setConfigProp('requestsConfigurationRules', [{ urlPattern: 'tiles\\.example\\.com/', params: { key: 'service-key' } }]);
+            expect(LayersUtils.getAuthenticationParam({
+                url: 'https://a.tiles.example.com/wms'
+            })).toEqual({ key: 'service-key' });
+            expect(LayersUtils.getAuthenticationParam({
+                url: ['https://a.tiles.example.com/wms', 'https://b.tiles.example.com/wms']
+            })).toEqual({ key: 'service-key' });
+        });
+        it('adds no parameters when one URL of the layer is on another host', () => {
+            ConfigUtils.setConfigProp('requestsConfigurationRules', [{ urlPattern: 'tiles\\.example\\.com/', params: { key: 'service-key' } }]);
+            expect(LayersUtils.getAuthenticationParam({
+                url: ['https://a.tiles.example.com/wms', 'https://maps.example.net/wms']
+            })).toEqual({});
+        });
+    });
     it('getURLs', () => {
         expect(LayersUtils.getURLs(['http://url/?delete=param'])).toEqual(['http://url/']);
         expect(LayersUtils.getURLs(['http://url/?delete=param'], '?custom=param')).toEqual(['http://url/?custom=param']);
@@ -1678,6 +1848,29 @@ describe('LayersUtils', () => {
                 l => {
                     expect(l.cropToProjectionExtent).toBe(undefined);
                 }
+            ],
+            // save ncwms if present
+            [
+                {
+                    name: "test",
+                    title: "test",
+                    type: "wms",
+                    ncwms: { mode: "enabled" }
+                },
+                l => {
+                    expect(l.ncwms).toEqual({ mode: "enabled" });
+                }
+            ],
+            // do not save ncwms if not present
+            [
+                {
+                    name: "test",
+                    title: "test",
+                    type: "wms"
+                },
+                l => {
+                    expect(l.ncwms).toBe(undefined);
+                }
             ]
         ];
         layers.map(([layer, test]) => test(LayersUtils.saveLayer(layer)) );
@@ -1983,5 +2176,22 @@ describe('LayersUtils', () => {
         const background = {type: "wmts", allowedSRS: ["EPSG:4326"]};
         const projection = "EPSG:4326";
         expect(isBackgroundCompatibleWithProjection(background, projection)).toEqual(true);
+    });
+    describe('normalizeLayer with GEONODE_DOCUMENTS_ROW_VIEWER', () => {
+        it('removes rowViewer and adds default featureInfo if missing', () => {
+            const layer = { id: 'doc-1', rowViewer: 'GEONODE_DOCUMENTS_ROW_VIEWER', name: 'documents' };
+            const normalized = normalizeLayer(layer);
+            expect(normalized.rowViewer).toBe(undefined);
+            expect(normalized.featureInfo).toEqual(DEFAULT_DOCUMENTS_FEATURE_INFO);
+            expect(normalized.id).toBe('doc-1');
+        });
+        it('removes rowViewer and keeps existing featureInfo', () => {
+            const customFeatureInfo = { views: [{ id: 'custom' }] };
+            const layer = { id: 'doc-2', rowViewer: 'GEONODE_DOCUMENTS_ROW_VIEWER', featureInfo: customFeatureInfo };
+            const normalized = normalizeLayer(layer);
+            expect(normalized.rowViewer).toBe(undefined);
+            expect(normalized.featureInfo).toEqual(customFeatureInfo);
+            expect(normalized.id).toBe('doc-2');
+        });
     });
 });

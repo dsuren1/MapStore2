@@ -8,7 +8,7 @@
 
 
 import { v4 as uuid } from 'uuid';
-import { isEmpty } from 'lodash';
+import { isEmpty, omit } from 'lodash';
 import queryString from 'query-string';
 import url from 'url';
 import turfCenter from '@turf/center';
@@ -18,6 +18,7 @@ import { getConfigProp } from './ConfigUtils';
 import { getSupportedLocales, shortLocale, getMessageById } from './LocaleUtils';
 import { ServerTypes } from './LayersUtils';
 import { getPolygonFromExtent } from './CoordinatesUtils';
+import { DEFAULT_DOCUMENTS_FEATURE_INFO } from './FeatureInfoAttributeUtils';
 
 export const SOURCE_TYPES = {
     LOCAL: 'LOCAL',
@@ -49,7 +50,6 @@ export const ResourceTypes = {
 
 export const GEONODE_KEYWORDS_FILTER = 'filter{keywords.slug.in}';
 export const GEONODE_CATEGORY_FILTER = 'filter{category.identifier.in}';
-export const GEONODE_DOCUMENTS_ROW_VIEWER = 'GEONODE_DOCUMENTS_ROW_VIEWER';
 
 const DEFAULT_PRESET_KEYS = {
     CATALOGS: 'catalog_list',
@@ -77,7 +77,7 @@ const DEFAULT_REST_API_PRESETS = {
         "include": [
             "advertised", "detail_url", "owner", "perms", "pk", "raw_abstract",
             "resource_type", "subtype", "title", "data", "executions", "thumbnail_url",
-            "alternate", "links", "featureinfo_custom_template", "has_time",
+            "alternate", "links", "featureinfo_custom_template",
             "default_style", "ptype", "extent", "is_approved", "is_published"
         ]
     },
@@ -120,7 +120,7 @@ const DEFAULT_REST_API_PRESETS = {
     [DEFAULT_PRESET_KEYS.DATASET]: {
         "include": [
             "featureinfo_custom_template", "dataset_ows_url", "default_style", "ptype",
-            "store", "has_time", "attribute_set", "data"
+            "store", "attribute_set", "data"
         ]
     }
 };
@@ -244,19 +244,16 @@ const datasetAttributeSetToFields = ({ attribute_set: attributeSet = [] }) => {
         });
 };
 
-export const getDimensions = ({links, has_time: hasTime} = {}) => {
+export const getDimensions = ({links} = {}) => {
     const { url: wmsUrl } = links?.find(({ link_type: linkType }) => linkType === 'OGC:WMS') || {};
     const { url: wmtsUrl } = links?.find(({ link_type: linkType }) => linkType === 'OGC:WMTS') || {};
-    const dimensions = [
-        ...(hasTime ? [{
-            name: 'time',
-            source: {
-                type: 'multidim-extension',
-                url: wmtsUrl || (wmsUrl || '').split('/geoserver/')[0] + '/geoserver/gwc/service/wmts'
-            }
-        }] : [])
-    ];
-    return dimensions;
+    return [{
+        name: 'time',
+        source: {
+            type: 'multidim-extension',
+            url: wmtsUrl || (wmsUrl || '').split('/geoserver/')[0] + '/geoserver/gwc/service/wmts'
+        }
+    }];
 };
 
 function getExtentFromResource({ extent }) {
@@ -387,7 +384,9 @@ export const resourceToLayerConfig = (resource, options) => {
         data
     } = resource;
 
-    const layerSettings = data?.layerSettings ?? data;
+    // persisted id and bbox must not override the generated ones:
+    // every layer instance needs its own id and the bbox must follow the current resource extent
+    const layerSettings = omit(data?.layerSettings ?? data, ['id', 'bbox']);
 
     const title = getLocalizedValues(resource, 'title', defaultTitle);
 
@@ -476,8 +475,6 @@ export const resourceToLayerConfig = (resource, options) => {
         const { url: wfsUrl } = links.find(({ link_type: linkType }) => linkType === 'OGC:WFS') || {};
         const { url: wmsUrl } = links.find(({ link_type: linkType }) => linkType === 'OGC:WMS') || {};
 
-        const dimensions = getDimensions(resource);
-
         const params = wmsUrl && url.parse(wmsUrl, true).query;
         const {
             defaultLayerFormat = 'image/png',
@@ -510,7 +507,6 @@ export const resourceToLayerConfig = (resource, options) => {
             tileSize: defaultTileSize,
             visibility: true,
             ...(params && { params }),
-            ...(dimensions.length > 0 && ({ dimensions })),
             ...(fields && { fields }),
             ...(sourcetype === SOURCE_TYPES.REMOTE && !wmsUrl.includes('/geoserver/') && {
                 serverType: ServerTypes.NO_VENDOR
@@ -560,7 +556,7 @@ export const documentsToLayerConfig = (documents = [], locales) => {
         ...(bbox && { bbox }),
         features,
         style: getDocumentsStyle(locales),
-        rowViewer: GEONODE_DOCUMENTS_ROW_VIEWER
+        featureInfo: DEFAULT_DOCUMENTS_FEATURE_INFO
     };
 };
 

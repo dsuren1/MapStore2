@@ -19,6 +19,9 @@ import Layers from '../../../../utils/openlayers/Layers';
 import { reprojectBbox } from '../../../../utils/CoordinatesUtils';
 import { applyDefaultStyleToVectorLayer } from '../../../../utils/StyleUtils';
 import { fetchFeatureLayerCollection } from '../../../../api/ArcGIS';
+import { getFilterRequestParams } from '../../../../api/featuresource/arcgis';
+import { isUnsupportedFilter } from '../../../../utils/arcgis/FilterBuilder';
+import { cancelVectorLayerRefresh, refreshVectorLayer } from '../../../../utils/openlayers/LayerRefresh';
 
 const getStrategy = (options) => {
     if (options.strategy === 'all') {
@@ -32,36 +35,61 @@ const getStrategy = (options) => {
 
 const getEffectiveStrategy = (options) => options?.strategy || 'tile';
 
-const createLoader = (source, options) => (extent, resolution, projection, success, failure) => {
-    const projCode = projection.getCode();
-    const strategy = getEffectiveStrategy(options);
-    const params = {};
-    if (strategy === 'bbox' || strategy === 'tile') {
-        const [xmin, ymin, xmax, ymax] = reprojectBbox(extent, projCode, 'EPSG:4326');
-        params.geometry = `${xmin},${ymin},${xmax},${ymax}`;
-        params.geometryType = 'esriGeometryEnvelope';
-        params.spatialRel = 'esriSpatialRelIntersects';
-        params.inSR = 4326;
-    }
-    fetchFeatureLayerCollection(options.url, options.name, {
-        params,
-        authSourceId: options.security?.sourceId,
-        maxRecordCount: options.maxRecordCount
-    })
-        .then((collection) => {
-            const features = source.getFormat().readFeatures(collection, {
-                dataProjection: 'EPSG:4326',
-                featureProjection: projCode
+const createLoader = (source, options) => {
+    // resolved once, the loader being rebuilt whenever the filter changes
+    let filterParams;
+    const filterParamsOf = () => {
+        if (!filterParams) {
+            filterParams = getFilterRequestParams(options, options.filterObj).catch((error) => {
+                // only a filter that cannot be honoured stays cached, any other failure is retried
+                if (!isUnsupportedFilter(error)) {
+                    filterParams = undefined;
+                }
+                throw error;
             });
-            source.addFeatures(features);
-            source.set('@featureCollection', collection);
-            success(features);
-            options.onLoadEnd && options.onLoadEnd();
+        }
+        return filterParams;
+    };
+    return (extent, resolution, projection, success, failure) => {
+        const projCode = projection.getCode();
+        const strategy = getEffectiveStrategy(options);
+        const params = { ...(options._v_ !== undefined && { _v_: options._v_ }) };
+        if (strategy === 'bbox' || strategy === 'tile') {
+            const [xmin, ymin, xmax, ymax] = reprojectBbox(extent, projCode, 'EPSG:4326');
+            params.geometry = `${xmin},${ymin},${xmax},${ymax}`;
+            params.geometryType = 'esriGeometryEnvelope';
+            params.spatialRel = 'esriSpatialRelIntersects';
+            params.inSR = 4326;
+        }
+        filterParamsOf().then((filter) => fetchFeatureLayerCollection(options.url, options.name, {
+            params: { ...params, ...filter },
+            authSourceId: options.security?.sourceId,
+            maxRecordCount: options.maxRecordCount
         })
-        .catch(() => {
+            .then((collection) => {
+                const features = source.getFormat().readFeatures(collection, {
+                    dataProjection: 'EPSG:4326',
+                    featureProjection: projCode
+                });
+                source.addFeatures(features);
+                source.set('@featureCollection', collection);
+                success(features);
+                options.onLoadEnd && options.onLoadEnd();
+            })
+            .catch(() => {
+                source.removeLoadedExtent(extent);
+                failure();
+            }),
+        (error) => {
+            // unsupported filter: draw nothing and keep the extent so it is not requested again
+            if (isUnsupportedFilter(error)) {
+                success([]);
+                return;
+            }
             source.removeLoadedExtent(extent);
             failure();
         });
+    };
 };
 
 const getArcGISFeatureStyle = (layer, options, map) => {
@@ -120,13 +148,21 @@ Layers.registerType('arcgis-feature', {
             || !isEqual(oldOptions.requestRuleRefreshHash, options.requestRuleRefreshHash)
             || oldOptions.strategy !== options.strategy
             || oldOptions.name !== options.name
+            || !isEqual(oldOptions._v_, options._v_)
+            || !isEqual(oldOptions.filterObj, options.filterObj)
         ) {
-            source.setLoader(createLoader(source, {
-                ...options,
-                onLoadEnd: () => updateStyle(layer, layer._msCurrentOptions || options, map)
-            }));
-            source.clear();
-            source.refresh();
+            cancelVectorLayerRefresh(layer);
+            const refreshing = options._v_ !== oldOptions._v_ && refreshVectorLayer(layer,
+                () => Layers.createLayer('arcgis-feature', options, map), map,
+                () => updateStyle(layer, layer._msCurrentOptions || options, map));
+            if (!refreshing) {
+                source.setLoader(createLoader(source, {
+                    ...options,
+                    onLoadEnd: () => updateStyle(layer, layer._msCurrentOptions || options, map)
+                }));
+                source.clear();
+                source.refresh();
+            }
         }
         if (options.style !== oldOptions.style || options.styleName !== oldOptions.styleName) {
             updateStyle(layer, options, map);

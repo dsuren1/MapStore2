@@ -18,6 +18,12 @@ describe('HtmlSanitizer', () => {
             expect(result).toContain('<p>paragraph</p>');
         });
 
+        it('preserves ins/del tags', () => {
+            const result = sanitizeHtml('<ins>inserted</ins> <del>deleted</del>');
+            expect(result).toContain('<ins>inserted</ins>');
+            expect(result).toContain('<del>deleted</del>');
+        });
+
         it('preserves safe links', () => {
             const result = sanitizeHtml('<a href="https://example.com" target="_blank">link</a>');
             expect(result).toContain('<a');
@@ -56,6 +62,33 @@ describe('HtmlSanitizer', () => {
             expect(result).toContain('<iframe');
             expect(result).toContain('sandbox');
             expect(result).toContain('referrerpolicy');
+        });
+
+        it('keeps the media features of an iframe allow attribute', () => {
+            const result = sanitizeHtml('<iframe src="https://www.youtube.com/embed/abc" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>');
+            const iframe = new DOMParser().parseFromString(result, 'text/html').querySelector('iframe');
+            expect(iframe.getAttribute('allow')).toBe('autoplay; encrypted-media; picture-in-picture');
+            expect(iframe.hasAttribute('allowfullscreen')).toBe(true);
+        });
+
+        it('applies the iframe allow features to the iframe source', () => {
+            const result = sanitizeHtml('<iframe src="https://player.example.com/video" allow="Fullscreen https://player.example.com; autoplay *; fullscreen; picture-in-picture \'none\'"></iframe>');
+            const iframe = new DOMParser().parseFromString(result, 'text/html').querySelector('iframe');
+            expect(iframe.getAttribute('allow')).toBe('fullscreen; autoplay');
+        });
+
+        it('removes an iframe allow attribute without media features', () => {
+            const result = sanitizeHtml('<iframe src="https://example.com/page" allow="clipboard-write"></iframe>');
+            const iframe = new DOMParser().parseFromString(result, 'text/html').querySelector('iframe');
+            expect(iframe.hasAttribute('allow')).toBe(false);
+            expect(iframe.getAttribute('sandbox')).toBe('allow-scripts allow-presentation');
+        });
+
+        it('keeps the allow attribute on iframe elements only', () => {
+            const result = sanitizeHtml('<div allow="fullscreen"><iframe src="https://example.com/page" allow="fullscreen"></iframe></div>');
+            const doc = new DOMParser().parseFromString(result, 'text/html');
+            expect(doc.querySelector('div').hasAttribute('allow')).toBe(false);
+            expect(doc.querySelector('iframe').getAttribute('allow')).toBe('fullscreen');
         });
 
         it('preserves a leading style block (GetFeatureInfo HTML from WMS)', () => {

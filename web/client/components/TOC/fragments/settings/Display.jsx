@@ -22,7 +22,7 @@ import InfoPopover from '../../../widgets/widget/InfoPopover';
 import localizedProps from '../../../misc/enhancers/localizedProps';
 import Legend from '../../../../plugins/TOC/components/Legend';
 import VisibilityLimitsForm from './VisibilityLimitsForm';
-import { ServerTypes, getCapabilitiesUrl } from '../../../../utils/LayersUtils';
+import { isGeoServer, getCapabilitiesUrl } from '../../../../utils/LayersUtils';
 import {updateLayerLegendFilter} from '../../../../utils/FilterUtils';
 import Select from 'react-select';
 import { getSupportedFormat } from '../../../../api/WMS';
@@ -146,6 +146,8 @@ export default class extends React.Component {
         const enableInteractiveLegend = !!this.props.element?.enableInteractiveLegend;
         const enableDynamicLegend = !!this.props.element?.enableDynamicLegend;
         const hideDynamicLegend = this.props?.hideInteractiveLegendOption && enableInteractiveLegend;
+        const hasTimeDimension = (this.props.element?.dimensions || [])
+            .some((d) => (d?.name || "")?.toLowerCase() === 'time') || !!this.props.element?.ncwms;
         return (
             <Grid
                 fluid
@@ -274,14 +276,14 @@ export default class extends React.Component {
                                 onChange={(e) => this.props.onChange("singleTile", e.target.checked)}>
                                 <Message msgId="layerProperties.singleTile"/>
                             </Checkbox>
-                            {(this.props.isLocalizedLayerStylesEnabled && this.props.element?.serverType !== ServerTypes.NO_VENDOR && (
+                            {(this.props.isLocalizedLayerStylesEnabled && isGeoServer(this.props.element) && (
                                 <Checkbox key="localizedLayerStyles" value="localizedLayerStyles"
                                     data-qa="display-lacalized-layer-styles-option"
                                     checked={this.props.element && (this.props.element.localizedLayerStyles !== undefined ? this.props.element.localizedLayerStyles : false )}
                                     onChange={(e) => this.props.onChange("localizedLayerStyles", e.target.checked)}>
                                     <Message msgId="layerProperties.enableLocalizedLayerStyles.label" />&nbsp;<InfoPopover text={<Message msgId="layerProperties.enableLocalizedLayerStyles.tooltip" />} />
                                 </Checkbox>))}
-                            {(this.props.element?.serverType !== ServerTypes.NO_VENDOR && (
+                            {(isGeoServer(this.props.element) && (
                                 <>
                                     <hr/>
                                     {!this.props.isCesiumActive && <Checkbox
@@ -306,13 +308,42 @@ export default class extends React.Component {
                             </Checkbox>
                         </FormGroup>
                     </Col>
+                    {hasTimeDimension && (
+                        <Col xs={12}>
+                            <FormGroup>
+                                <label htmlFor="ms-ncwms-timeseries-type">
+                                    <Message msgId="layerProperties.ncwmsTimeSeries.label" />&nbsp;
+                                    <InfoPopover text={<Message msgId="layerProperties.ncwmsTimeSeries.tooltip" />} />
+                                </label>
+                                <Select
+                                    inputProps={{ id: 'ms-ncwms-timeseries-type' }}
+                                    key="ncwms-timeseries-dropdown"
+                                    className="ms-ncwms-timeseries-select"
+                                    clearable={false}
+                                    value={this.props.element?.ncwms?.mode || 'auto'}
+                                    options={[
+                                        { value: 'auto', label: <Message msgId="layerProperties.ncwmsTimeSeries.modes.auto" /> },
+                                        { value: 'enabled', label: <Message msgId="layerProperties.ncwmsTimeSeries.modes.enabled" /> },
+                                        { value: 'disabled', label: <Message msgId="layerProperties.ncwmsTimeSeries.modes.disabled" /> }
+                                    ]}
+                                    onChange={(option) => {
+                                        const mode = option?.value;
+                                        this.props.onChange('ncwms', mode === 'auto' ? undefined : { ...this.props.element?.ncwms, mode });
+                                    }}
+                                />
+                            </FormGroup>
+                        </Col>
+                    )}
+                    <Col xs={12}>
+                        <hr/>
+                    </Col>
                     <div className={"legend-options"}>
                         <Col xs={12} className={"legend-label"}>
                             <label key="legend-options-title" className="control-label"><Message msgId="layerProperties.legendOptions.title" /></label>
                         </Col>
                         <Col xs={12} className="first-selectize">
                             <FormGroup>
-                                {this.props.element?.serverType !== ServerTypes.NO_VENDOR && !this.props?.hideInteractiveLegendOption &&
+                                {isGeoServer(this.props.element) && !this.props?.hideInteractiveLegendOption &&
                                 <Checkbox
                                     data-qa="display-interactive-legend-option"
                                     value="enableInteractiveLegend"

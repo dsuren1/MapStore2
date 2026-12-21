@@ -129,7 +129,7 @@ describe('Cesium layer', () => {
         };
         var source = {
             "ptype": "FAKE",
-            "url": "http://demo.geo-solutions.it/geoserver/wms"
+            "url": "http://gs-stable.geosolutionsgroup.com/geoserver/wms"
         };
         // create layers
         var layer = ReactDOM.render(
@@ -281,7 +281,7 @@ describe('Cesium layer', () => {
             "visibility": true,
             "name": 'osm:vector_tile',
             "group": 'Vector',
-            "url": "http://demo.geo-solutions.it/geoserver/wms"
+            "url": "http://gs-stable.geosolutionsgroup.com/geoserver/wms"
         };
 
         let layer = ReactDOM.render(<CesiumLayer
@@ -556,7 +556,7 @@ describe('Cesium layer', () => {
             "name": "nurc:Arc_Sample",
             "group": "Meteo",
             "format": "image/png",
-            "url": "http://demo.geo-solutions.it/geoserver/wms",
+            "url": "http://gs-stable.geosolutionsgroup.com/geoserver/wms",
             "singleTile": true
         };
         // create layers
@@ -569,7 +569,7 @@ describe('Cesium layer', () => {
         waitFor(() => {
             return expect(map.imageryLayers.length).toBe(1);
         }).then(() => {
-            expect(map.imageryLayers._layers[0]._imageryProvider._resource._url).toBe("http://demo.geo-solutions.it/geoserver/wms");
+            expect(map.imageryLayers._layers[0]._imageryProvider._resource._url).toBe("http://gs-stable.geosolutionsgroup.com/geoserver/wms");
             expect(map.imageryLayers._layers[0]._imageryProvider._resource._queryParameters.service).toBe("WMS");
             done();
         }).catch(done);
@@ -582,7 +582,7 @@ describe('Cesium layer', () => {
             "name": "nurc:Arc_Sample",
             "group": "Meteo",
             "format": "image/png",
-            "url": ["http://demo.geo-solutions.it/geoserver/wms", "http://demo.geo-solutions.it/geoserver/wms"]
+            "url": ["http://gs-stable.geosolutionsgroup.com/geoserver/wms", "http://gs-stable.geosolutionsgroup.com/geoserver/wms"]
         };
         // create layers
         var layer = ReactDOM.render(
@@ -626,7 +626,7 @@ describe('Cesium layer', () => {
             "group": "Meteo",
             "format": "image/png",
             "opacity": 1.0,
-            "url": "http://demo.geo-solutions.it/geoserver/wms"
+            "url": "http://gs-stable.geosolutionsgroup.com/geoserver/wms"
         };
         // create layers
         var layer = ReactDOM.render(
@@ -648,6 +648,25 @@ describe('Cesium layer', () => {
 
     });
 
+    it('recreates a wms layer when its URL changes', (done) => {
+        const options = {
+            type: 'wms',
+            visibility: true,
+            name: 'nurc:Arc_Sample',
+            format: 'image/png',
+            url: 'http://sample.server/geoserver/old-wms'
+        };
+        let component = ReactDOM.render(
+            <CesiumLayer type="wms" options={options} position={0} map={map} onImageryLayersTreeUpdate={() => {}}/>, document.getElementById("container"));
+        const oldLayer = component.layer;
+        component = ReactDOM.render(
+            <CesiumLayer type="wms" options={{...options, url: 'http://sample.server/geoserver/new-wms'}} position={0} map={map} onImageryLayersTreeUpdate={() => {}}/>, document.getElementById("container"));
+        waitFor(() => {
+            expect(component.layer).toNotBe(oldLayer);
+            expect(component.layer._tileProvider._subdomains[0]).toBe('http://sample.server/geoserver/new-wms');
+        }).then(() => done()).catch(done);
+    });
+
     it('respects layer ordering 1', (done) => {
         const options1 = {
             "type": "wms",
@@ -656,7 +675,7 @@ describe('Cesium layer', () => {
             "group": "Meteo",
             "format": "image/png",
             "opacity": 1.0,
-            "url": "http://demo.geo-solutions.it/geoserver/wms"
+            "url": "http://gs-stable.geosolutionsgroup.com/geoserver/wms"
         };
         const options2 = {
             "type": "wms",
@@ -829,7 +848,7 @@ describe('Cesium layer', () => {
             group: "Meteo",
             format: "image/png",
             opacity: 1.0,
-            url: "http://sample.server/geoserver/wms"
+            url: "/geoserver/wms"
         };
         ConfigUtils.setConfigProp('useAuthenticationRules', true);
         ConfigUtils.setConfigProp('authenticationRules', [
@@ -868,7 +887,7 @@ describe('Cesium layer', () => {
             group: "Meteo",
             format: "image/png",
             opacity: 1.0,
-            url: "http://sample.server/geoserver/wms"
+            url: "/geoserver/wms"
         };
         ConfigUtils.setConfigProp('useAuthenticationRules', true);
         ConfigUtils.setConfigProp('authenticationRules', [
@@ -991,7 +1010,7 @@ describe('Cesium layer', () => {
                     }
                 }]
             },
-            "url": "http://sample.server/geoserver/gwc/service/wmts"
+            "url": "/geoserver/gwc/service/wmts"
         };
         ConfigUtils.setConfigProp('useAuthenticationRules', true);
         ConfigUtils.setConfigProp('authenticationRules', [
@@ -1686,6 +1705,96 @@ describe('Cesium layer', () => {
         expect(cmp.layer.styledFeatures._queryable).toBe(true);
         expect(cmp.layer.detached).toBe(true);
     });
+    ['qgis', 'no-vendor'].forEach(serverType => {
+        ['all', 'bbox'].forEach(strategy => {
+            it(`uses standard WFS filters for ${serverType} with the ${strategy} strategy`, async() => {
+                mockAxios.onPost('/ows').reply(200, { type: 'FeatureCollection', features: [] });
+                // without rendering Cesium does not raise its own moveEnd, that would restart the bbox debounce
+                map.useDefaultRenderLoop = false;
+                map.camera.setView({
+                    destination: Cesium.Cartesian3.fromDegrees(0, 0, 1000000),
+                    orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 }
+                });
+                ReactDOM.render(<CesiumLayer
+                    type="wfs"
+                    options={{
+                        type: 'wfs',
+                        url: '/ows',
+                        name: 'trees',
+                        id: 'qgis-wfs',
+                        visibility: true,
+                        serverType,
+                        strategy,
+                        layerFilter: { filters: [{ format: 'cql', body: 'height > 5' }] }
+                    }}
+                    map={map}/>, document.getElementById('container'));
+                if (strategy === 'bbox') {
+                    map.camera.moveEnd.raiseEvent();
+                }
+                await waitFor(() => expect(mockAxios.history.post.length).toBeGreaterThan(0));
+                const request = mockAxios.history.post[0];
+                expect(request.data).toContain('<wfs:GetFeature');
+                expect(request.data).toContain('<wfs:Query typeName="trees"');
+                expect(request.data).toContain('<ogc:PropertyIsGreaterThan>');
+                expect(request.data.includes('<ogc:BBOX>')).toBe(strategy === 'bbox');
+                expect(mockAxios.history.get.length).toBe(0);
+            });
+        });
+    });
+    it('does not request features after a wfs layer with the bbox strategy is removed', (done) => {
+        mockAxios.onPost('/ows').reply(200, { type: 'FeatureCollection', features: [] });
+        map.camera.setView({
+            destination: Cesium.Cartesian3.fromDegrees(0, 0, 1000000),
+            orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 }
+        });
+        ReactDOM.render(<CesiumLayer
+            type="wfs"
+            options={{
+                type: 'wfs',
+                url: '/ows',
+                name: 'trees',
+                id: 'qgis-wfs',
+                visibility: true,
+                serverType: 'no-vendor',
+                strategy: 'bbox'
+            }}
+            map={map}/>, document.getElementById('container'));
+        map.camera.moveEnd.raiseEvent();
+        ReactDOM.unmountComponentAtNode(document.getElementById('container'));
+        // the bbox request is debounced by 300ms after the camera stops
+        setTimeout(() => {
+            try {
+                expect(mockAxios.history.post.length).toBe(0);
+                done();
+            } catch (e) {
+                done(e);
+            }
+        }, 500);
+    });
+    it('recreates a wfs layer when its URL changes', () => {
+        const options = {
+            type: 'wfs',
+            url: 'geoserver/old-wfs',
+            title: 'Title',
+            name: 'workspace:layer',
+            id: 'ws:layer_id',
+            visibility: true
+        };
+        let component = ReactDOM.render(
+            <CesiumLayer
+                type="wfs"
+                options={options}
+                map={map}
+            />, document.getElementById('container'));
+        const oldLayer = component.layer;
+        component = ReactDOM.render(
+            <CesiumLayer
+                type="wfs"
+                options={{ ...options, url: 'geoserver/new-wfs' }}
+                map={map}
+            />, document.getElementById('container'));
+        expect(component.layer).toNotBe(oldLayer);
+    });
     it('should create a non-queriable wfs layer', () => {
         const options = {
             type: 'wfs',
@@ -2122,6 +2231,71 @@ describe('Cesium layer', () => {
                     expect(component.layer).toNotBe(originalLayer);
                     expect(mockAxios.history.get.some(({url}) => url.includes('/1/query'))).toBe(true);
                 });
+            })
+            .then(() => done())
+            .catch(done);
+    });
+
+    it('applies the attribute table filter to an arcgis feature layer', (done) => {
+        mockAxios.onGet(/FeatureServer\/0$/).reply(200, {
+            geometryType: 'esriGeometryPoint',
+            objectIdField: 'OBJECTID',
+            advancedQueryCapabilities: { supportsPagination: true },
+            fields: [{ name: 'NAME', type: 'esriFieldTypeString' }]
+        });
+        mockAxios.onGet().reply(200, { type: 'FeatureCollection', features: [] });
+        const options = {
+            id: 'arcgis-feature-filter',
+            type: 'arcgis-feature',
+            url: '/arcgis-filter/FeatureServer',
+            name: '0',
+            strategy: 'all',
+            visibility: true,
+            filterObj: {
+                groupFields: [{ id: 1, logic: 'AND', index: 0 }],
+                filterFields: [{ attribute: 'NAME', operator: 'ilike', value: 'a', type: 'string', groupId: 1 }]
+            }
+        };
+        ReactDOM.render(
+            <CesiumLayer type={options.type}
+                options={options} map={map}/>, document.getElementById("container"));
+        waitFor(() => expect(mockAxios.history.get.some(({ url, params }) =>
+            url.includes('/0/query') && `${params?.where}`.indexOf('UPPER(NAME) LIKE UPPER') !== -1
+        )).toBe(true))
+            .then(() => done())
+            .catch(done);
+    });
+    it('rebuilds an arcgis feature layer when the synced filter changes', (done) => {
+        mockAxios.onGet(/FeatureServer\/0$/).reply(200, {
+            geometryType: 'esriGeometryPoint',
+            objectIdField: 'OBJECTID',
+            advancedQueryCapabilities: { supportsPagination: true },
+            fields: [{ name: 'NAME', type: 'esriFieldTypeString' }]
+        });
+        mockAxios.onGet().reply(200, { type: 'FeatureCollection', features: [] });
+        const filterOn = (value) => ({
+            groupFields: [{ id: 1, logic: 'AND', index: 0 }],
+            filterFields: [{ attribute: 'NAME', operator: 'ilike', value, type: 'string', groupId: 1 }]
+        });
+        const options = {
+            id: 'arcgis-feature-filter-change',
+            type: 'arcgis-feature',
+            url: '/arcgis-filter-change/FeatureServer',
+            name: '0',
+            strategy: 'all',
+            visibility: true,
+            filterObj: filterOn('a')
+        };
+        const component = ReactDOM.render(
+            <CesiumLayer type={options.type}
+                options={options} map={map}/>, document.getElementById("container"));
+        waitFor(() => expect(mockAxios.history.get.some(({ url }) => url.includes('/0/query'))).toBe(true))
+            .then(() => {
+                const originalLayer = component.layer;
+                ReactDOM.render(
+                    <CesiumLayer type={options.type}
+                        options={{ ...options, filterObj: filterOn('b') }} map={map}/>, document.getElementById("container"));
+                return waitFor(() => expect(component.layer).toNotBe(originalLayer));
             })
             .then(() => done())
             .catch(done);

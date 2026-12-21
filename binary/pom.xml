@@ -3,17 +3,17 @@
     <parent>
         <groupId>it.geosolutions.mapstore</groupId>
         <artifactId>mapstore-root</artifactId>
-        <version>1.13-SNAPSHOT</version>
+        <version>1.14-SNAPSHOT</version>
     </parent>
     <groupId>it.geosolutions.mapstore</groupId>
     <artifactId>mapstore-binary</artifactId>
     <packaging>pom</packaging>
     <name>MapStore 2 Binary Module</name>
     <description>Project to create the binary package</description>
-    <url>http://www.geo-solutions.it</url>
+    <url>http://www.geosolutionsgroup.com</url>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <tomcat.version>11.0.22</tomcat.version>
+        <tomcat.version>11.0.27</tomcat.version>
         <binary.number>${mapstore2.version}</binary.number>
     </properties>
     <dependencies>
@@ -116,7 +116,7 @@
                         <configuration>
                             <target>
                                 <echo message="Downloading JRE..." />
-                                <get src="https://maven.geo-solutions.it/jdk/17.0.13/jdk_17.0.13.tar.gz" dest="${project.build.directory}/jre.tar.gz" />
+                                <get src="https://maven.geosolutionsgroup.com/jdk/17.0.20.1/jdk_17.0.20.1_1.tar.gz" dest="${project.build.directory}/jre.tar.gz" />
                                 <echo message="Untar JRE..." />
                                 <gunzip src="${project.build.directory}/jre.tar.gz" dest="${project.build.directory}/jre.tar" />
                                 <untar src="${project.build.directory}/jre.tar" dest="${project.build.directory}/jre" />

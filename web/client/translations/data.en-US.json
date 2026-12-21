@@ -53,6 +53,28 @@
       "descriptionAdmin": "Please contact the administrator"
     },
     "autorefresh": {
+      "selector": "Set layers auto refresh interval",
+      "label": {
+        "default": "Activate AutoRefresh",
+        "lastUpdated": "Last Refresh",
+        "refreshNow": "Refresh now",
+        "paused": "Paused while editing",
+        "addLayer": "AutoRefresh - layer configuration",
+        "addLayerPlaceholder": "Select...",
+        "removeLayer": "Remove layer",
+        "layersSummary": "Layers automatically refreshed",
+        "noLayers": "None found",
+        "informations": "Which layers are configured",
+        "add": {
+          "clearValueText": "Clear value",
+          "noResultsText": "No layers found",
+          "placeholder": "Select a layer..."
+        },
+        "filter": {
+          "placeholder": "Filter layers...",
+          "clearFilter": "Clear filter"
+        }
+      },
       "of": "of",
       "updating": "Updating...",
       "layers": "layers"
@@ -87,6 +109,9 @@
       "windowTitle": "Layer Properties",
       "title": "Title",
       "name": "Name",
+      "url": "URL",
+      "typeName": "TypeName",
+      "wfsLinkedService": "WFS linked service",
       "group": "Group",
       "general": "General",
       "description": "Description",
@@ -101,6 +126,15 @@
       "coalesceExclude": {
         "label": "Exclude from combined requests",
         "tooltip": "Keeps this layer out of combined WMS requests, so it is always requested on its own. It has no effect while combined requests are disabled for the map."
+      },
+      "ncwmsTimeSeries": {
+        "label": "Time series",
+        "tooltip": "Controls whether this WMS layer can be queried with ncWMS GetTimeSeries. Auto-detect checks the WMS server capability once for time-enabled layers.",
+        "modes": {
+          "auto": "Auto-detect",
+          "enabled": "Enabled",
+          "disabled": "Disabled"
+        }
       },
       "cached": "Use cache options",
       "styleCustom": "Use style named \"{value}\"",
@@ -120,6 +154,10 @@
       "noIdentifyView": "No identify view is configured, the format from Map Settings is used.",
       "disableIdentify": "Disable Identify",
       "addIdentifyView": "Add new identify view",
+      "htmlFrame": "Show as a separate page",
+      "htmlFrameTheme": "Apply MapStore theme",
+      "htmlFrameThemeHelp": "The separate page does not receive the MapStore styles. Enable this option if the page relies on them, for example buttons, icons or tables that use MapStore classes, to keep the same look and feel of MapStore.",
+      "htmlFrameHelp": "Shows the page as the server sends it, keeping its styles and scripts. The page runs separately from the map and cannot interact with it.",
       "featureInfoFormatLbl": "Identify response format",
       "featureInfoRequestOptions": {
         "title": "Request options",
@@ -127,7 +165,7 @@
         "maxItems": "Feature count",
         "maxItemsTooltip": "Maximum number of features returned by an Identify request. The default value is 10.",
         "buffer": "Buffer (px)",
-        "bufferTooltip": "GeoServer vendor parameter that expands the Identify search radius around the clicked point, measured in screen pixels."
+        "bufferTooltip": "Expands the Identify search radius around the clicked point, measured in screen pixels. Available for GeoServer and QGIS Server layers."
       },
       "guideText": "In the URL of the image you can use placeholders like $\\{properties.YOUR_ATTRIBUTE\\} to make the URL parametric, depending by the feature attributes. It supports both URLs or \"Data URIs\" encoded in base64",
       "imageNotFound": "This image may need a feature info request to be rendered correctly",
@@ -186,6 +224,7 @@
       "serverType": "Server Type",
       "formatError": "It was not possible to fetch format and information sheet format from the service configured. Probably you are using a No Vendor service and this is not supported (e.g. GeoNetwork)",
       "serverTypeOption": {
+        "qgis": "QGIS Server",
         "noVendor": "No Vendor",
         "geoserver": "GeoServer"
       },
@@ -262,9 +301,20 @@
         "right": "Right",
         "left": "Left",
         "bottom": "Bottom",
-        "top": "Top",
-        "editLayerName": "Edit layer name",
-        "confirmLayerName": "Confirm layer name change"
+        "top": "Top"
+      },
+      "sourceField": {
+        "edit": "Edit value",
+        "confirm": "Confirm value",
+        "required": "A value is required",
+        "requiredUrl": "The service URL is required to validate this value",
+        "requiredName": "The layer name is required to validate this value",
+        "requiredSearchUrl": "The WFS service URL is required to validate this value",
+        "requiredSearchTypeName": "The WFS TypeName is required to validate this value",
+        "service": "The service is not reachable at this URL. Fix the URL or confirm again to keep this value",
+        "notFound": "The layer was not found on this service. Check the name and the URL or confirm again to keep this value",
+        "load": "The layer failed to load, for example because the style is not compatible. Fix the values or confirm to keep them",
+        "generic": "Validation failed. Check the name and the URL or confirm again to keep this value"
       },
       "legendOptions": {
         "title": "Legend",
@@ -366,11 +416,30 @@
       "tooltipDeactivate": "Exit 3D Mode",
       "tooltipActivate": "Enter 3D Mode"
     },
-    "cookie": {
-      "info": "This website uses cookies to improve your experience. We'll assume you're ok with this, but you can opt-out if you wish.",
-      "moreDetailsButton": "More Details",
-      "leave": "Leave",
-      "accept": "Accept"
+    "privacySettings": {
+      "title": "Privacy settings",
+      "settings": "Privacy settings",
+      "necessary": "Functional and necessary",
+      "always": "Always active",
+      "functional": "Optional functional",
+      "statistics": "Statistics",
+      "marketing": "Marketing",
+      "unused": "Not used",
+      "reject": "Reject all",
+      "accept": "Accept all",
+      "close": "Close",
+      "baseline": "This configuration uses only necessary technical tools, which do not require consent. Closing this notice does not express consent.",
+      "optional": "Optional tools stay off until you choose. You can refuse them and continue using MapStore.",
+      "required": "Authentication when you sign in, security and remembering your privacy settings. See the Cookie Policy for purposes and duration.",
+      "status": "Change or withdraw consent at any time from Privacy settings (icon of a shield with a user). Withdrawal stops registered integrations; it cannot undo data already sent or remove third-party cookies.",
+      "storageError": "Your choice could not be saved. Optional tools remain off. Check browser storage and try again.",
+      "fixture": "LOCAL TEST FIXTURE: synthetic optional tools, not included in Vanilla.",
+      "templateWarning": "The policy pages still need to be configured! Current pages are still referring to the MapStore templates: the operator of this installation has not configured its own pages yet.",
+      "templateWarningLink": "How to configure them",
+      "policies": "Policies",
+      "cookie": "Cookie Policy",
+      "privacy": "Privacy Policy",
+      "terms": "Terms of Use"
     },
     "background": "Background",
     "language": "Language",
@@ -995,7 +1064,20 @@
       "tooltipSlopeStart": "Single click to draw 3 points that represent a triangle surface.\nThe slope value is computed based on the drawn triangle surface",
       "altitude": "Altitude",
       "latitude": "Latitude",
-      "longitude": "Longitude"
+      "longitude": "Longitude",
+      "measurementsLayerTitle": "Measurements",
+      "styleRules": {
+        "geodesicMeasurement": "Geodesic measurement",
+        "linearMeasurement": "Linear measurement",
+        "angleMeasurement": "Angle measurement",
+        "slopeMeasurement": "Slope measurement",
+        "areaMeasurement": "Area measurement",
+        "startPosition": "Start position",
+        "endPosition": "End position",
+        "centerPosition": "Center position",
+        "segmentLabels": "Segment labels",
+        "measurementLabel": "Measurement label"
+      }
     },
     "search": {
       "layerMustBeVisible": "The target layer is inactive",
@@ -1053,6 +1135,9 @@
       "s_layer": "Layer",
       "s_attributes": "Attributes",
       "s_sort": "Sort by",
+      "s_request_crs": "Request CRS",
+      "s_request_crs_info": "Choose the CRS used to request search geometry. EPSG:4326 is the default. Map CRS follows the active map projection and refreshes the selected geometry when it changes, retaining the current highlight if the request fails. A fixed CRS stays the same when the map projection changes. The list includes projections registered in MapStore.",
+      "s_map_crs": "Map CRS",
       "s_max_features": "Max features",
       "s_max_zoom": "Max zoom level",
       "s_wfs_props_label": "WFS service properties",
@@ -1064,6 +1149,7 @@
       "serviceslistempty": "No custom services defined",
       "service_missing": "{serviceType} service is not configured",
       "generic_error": "An error occurred during search. Error details: {message}",
+      "services_error": "Some errors occurred during search in services: {message}",
       "showGFI": "Show GFI",
       "errors": {
         "nonQueriableLayers": "The layer provided in the URL is not queriable or not visible in map.",
@@ -1316,6 +1402,7 @@
         }
       },
       "spatialfilter": {
+        "notAvailable": "Spatial filtering is not available for this layer.",
         "filterType": "Filter type",
         "geometric_operation": "Geometric operation",
         "combo_placeholder": "Select...",
@@ -1814,6 +1901,12 @@
       "addToMap": "Add To Map",
       "getWMSLink": "Get WMS Link",
       "error": "An error occurred while loading data",
+      "errors": {
+        "unauthorized": "Authentication is required to access the catalog service (HTTP 401).",
+        "forbidden": "Access to the catalog service was denied (HTTP 403). Check your permissions.",
+        "http": "The catalog service request failed (HTTP {status}).",
+        "serviceUnavailable": "The catalog service could not be contacted. The request may have been blocked."
+      },
       "pageInfo": "Results {start}-{end} of {total}",
       "resultInfo": "{total, plural, =0 {No items} =1 {{total} Item of {total}} other {{start}-{end} of {total}}}",
       "pageInfoInfinite": "{total, plural, =undefined {} =0 {No results} =1 {{total} of {total} matched} other {Loaded {loaded} of {total} matched}}",
@@ -1833,6 +1926,7 @@
       "reset": "Clear",
       "options": "Options",
       "srs_not_allowed": "The map coordinate system is not supported by this service",
+      "cog_crs_not_identified": "The coordinate reference system of the COG file cannot be identified by code, the layer cannot be added",
       "add": "Add",
       "service": "Service",
       "servicePlaceholder": "type a service",
@@ -1850,6 +1944,7 @@
         "model": "e.g. https://mydomain.com/filename.ifc",
         "arcgis": "e.g. https://mydomain.com/arcgis/rest/services",
         "flatgeobuf": "e.g. https://mydomain.com/filename.fgb",
+        "geojson": "e.g. https://mydomain.com/filename.geojson",
         "geonode": "e.g https://mydomaingeonode.com"
       },
       "type": "Type",
@@ -1885,6 +1980,7 @@
         "errorTitle": "Error",
         "errorSearchingRecords": "Some records have not been found: {records} Please check the query URL and its parameters.",
         "warningAddCatalogService": "Insert a valid URL and title",
+        "invalidGeoJSON": "The provided URL does not contain valid GeoJSON data",
         "addCatalogService": "Service added correctly",
         "duplicatedServiceTitle": "A service with that title already exists. Please, change title",
         "serviceDeletedCorrectly": "The service was deleted correctly",
@@ -2086,6 +2182,7 @@
       },
       "noFeaturesAvailable": "No Features Available",
       "errorSaving": "An error occured with saving operation",
+      "errorQuery": "The service rejected the request of the attribute table",
       "errorProjFetch": "Error retrieving the proj4 string definition from spatialreference.org. Synch tool cannot apply the spatial filter.",
       "notSupportedGeometryTitle": "Geometry type not supported ",
       "notSupportedGeometry": "Current layer geometry type is not supported by editing but you can still edit attributes",
@@ -2200,6 +2297,9 @@
       "title": "Export Data",
       "service": "Service",
       "downloadMode": "Download Mode",
+      "visibleGranuleInfo": "Only the granule currently visible in the map will be download",
+      "timeAttributeInfo": "Select the attribute that represents the time information in your data. This will be used to filter features by a specific time or time range.",
+      "timeAttribute": "Time Attribute",
       "format": "File Format",
       "srs": "Spatial Reference System",
       "export": "Export",
@@ -3264,6 +3364,7 @@
       "disableRange": "Disable time range",
       "enablePlayBack": "Enable playback controls",
       "disablePlayBack": "Disable playback controls",
+      "hiddenGuideLayerWarning": "The guide layer is hidden in the TOC and on the map, but continues to control timeline snapping.",
       "expand": "Expand time slider",
       "collapse": "Collapse time slider",
       "reset": {
@@ -3276,6 +3377,10 @@
         "tooltip": "Click here to expand it again"
       },
       "errors": {
+        "invalidDateTitle": "Invalid date or time",
+        "invalidDateMessage": "Enter a complete, valid date and time.",
+        "invalidStartDate": "The start date must be earlier than the end date.",
+        "invalidEndDate": "The end date must be later than the start date.",
         "multidim_error_title": "Backend service is not responding",
         "multidim_error_message": "The required services for multidinensional support are not responding. Please try again later or contact the administrator."
       }
@@ -3960,6 +4065,10 @@
         "description": "Allows time travel for data with time dimension",
         "title": "Timeline"
       },
+      "TimeSeries": {
+        "description": "Query time series at clicked map locations via GeoServer ncWMS GetTimeSeries and visualize results in a Plotly chart with CSV/PNG export",
+        "title": "Time Series"
+      },
       "Tutorial": {
         "description": "Adds a tutorial to explain the various functionalities",
         "title": "Tutorial"
@@ -4028,6 +4137,10 @@
       "Isochrone": {
         "description": "This plugin allows to calculate isochrones and isodistances",
         "title": "Isochrone"
+      },
+      "AutoRefresh": {
+        "description": "This plugin allows to set an auto refresh time interval on layers",
+        "title": "Auto Refresh"
       }
     },
     "contextCreator": {
@@ -4831,6 +4944,9 @@
       "filter": "Filter",
       "filters": "Filters",
       "view": "View",
+      "cardLayoutGrid": "Grid",
+      "cardLayoutList": "List",
+      "cardLayoutTable": "Table",
       "resourcesFound": "{count, plural, =0 {0 Resources found} =1 {1 Resource found} other {# Resources found}}",
       "unadvertised": "Resource is not advertised. It is hidden from the catalog and search results",
       "mapUsesContext": "This map uses the context: {contextName}",
@@ -5099,6 +5215,33 @@
         "description": "You have existing isochrone data. Closing the panel will clear all current run data. Are you sure you want to continue?",
         "confirm": "Confirm",
         "cancel": "Cancel"
+      }
+    },
+    "wfsVersion": {
+      "label": "WFS version",
+      "detect": "Detect from the service"
+    },
+    "timeSeries": {
+      "title": "Time Series",
+      "tooltip": "Extract time series",
+      "noSupportedLayers": "No active time-enabled WMS layers support GetTimeSeries",
+      "layerLabel": "Layers",
+      "clickHint": "Click on the map to query \"{layerTitle}\" time series.",
+      "allNodata": "All timestamps at this location returned nodata.",
+      "noDataInRange": "No observations were returned for the selected time range.",
+      "meta": {
+        "coordinates": "Coordinates",
+        "observations": "Observations",
+        "timeParam": "Time",
+        "startTime": "Start time",
+        "endTime": "End time"
+      },
+      "download": "Download",
+      "downloadTooltip": "Download as CSV",
+      "errors": {
+        "noSupportedLayer": "No supported WMS time-series layer selected.",
+        "missingTimeRange": "The selected layer does not expose a time domain from Capabilities or Timeline.",
+        "loadingError": "Error querying ncWMS GetTimeSeries."
       }
     }
   }

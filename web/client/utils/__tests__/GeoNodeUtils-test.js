@@ -10,6 +10,7 @@ import expect from 'expect';
 
 import { setSupportedLocales, getSupportedLocales } from '../LocaleUtils';
 import { resourceToLayerConfig, getDimensions, resolveApiPresetParams, mergePresetParams, documentsToLayerConfig } from '../GeoNodeUtils';
+import { DEFAULT_DOCUMENTS_FEATURE_INFO } from '../FeatureInfoAttributeUtils';
 
 describe('GeoNodeUtils', () => {
     describe('resourceToLayerConfig', () => {
@@ -55,6 +56,21 @@ describe('GeoNodeUtils', () => {
                 data: {opacity: 0.8}
             });
             expect(newLayer.opacity).toBe(0.8);
+        });
+
+        it('should not override generated id and bbox with the persisted layer settings', () => {
+            const newLayer = resourceToLayerConfig({
+                alternate: 'geonode:layer_name',
+                links: [{ link_type: 'OGC:WMS', url: '/geoserver/wms' }],
+                title: 'Layer title',
+                perms: [],
+                pk: 1,
+                extent: { coords: [10, 20, 30, 40] },
+                data: { layerSettings: { id: 'geonode-id', opacity: 0.5 } }
+            });
+            expect(newLayer.id).toBeTruthy();
+            expect(newLayer.id).toNotBe('geonode-id');  // generate new id
+            expect(newLayer.opacity).toBe(0.5);
         });
 
         it('should parse arcgis dataset', () => {
@@ -200,14 +216,9 @@ describe('GeoNodeUtils', () => {
     });
 
     describe('getDimensions', () => {
-        it('should return empty array if no links and has_time is false', () => {
-            const result = getDimensions();
-            expect(result).toEqual([]);
-        });
-
-        it('should return dimensions with time if has_time is true and WMTS link is present', () => {
+        it('should return dimensions with time if WMTS link is present', () => {
             const links = [{ link_type: 'OGC:WMTS', url: 'http://example.com/wmts' }];
-            const result = getDimensions({ links, has_time: true });
+            const result = getDimensions({ links });
             expect(result).toEqual([{
                 name: 'time',
                 source: {
@@ -217,9 +228,9 @@ describe('GeoNodeUtils', () => {
             }]);
         });
 
-        it('should return dimensions with time if has_time is true and only WMS link is present', () => {
+        it('should return dimensions with time if only WMS link is present', () => {
             const links = [{ link_type: 'OGC:WMS', url: 'http://example.com/geoserver/wms' }];
-            const result = getDimensions({ links, has_time: true });
+            const result = getDimensions({ links });
             expect(result).toEqual([{
                 name: 'time',
                 source: {
@@ -229,15 +240,9 @@ describe('GeoNodeUtils', () => {
             }]);
         });
 
-        it('should return empty array if has_time is false', () => {
-            const links = [{ link_type: 'OGC:WMTS', url: 'http://example.com/wmts' }];
-            const result = getDimensions({ links, has_time: false });
-            expect(result).toEqual([]);
-        });
-
         it('should return default url if no matching link types are found', () => {
             const links = [{ link_type: 'OGC:OTHER', url: 'http://example.com/other' }];
-            const result = getDimensions({ links, has_time: true });
+            const result = getDimensions({ links });
             expect(result).toEqual([{
                 name: 'time',
                 source: {
@@ -287,7 +292,8 @@ describe('GeoNodeUtils', () => {
             ]);
             expect(layer.type).toBe('vector');
             expect(layer.name).toBe('Documents');
-            expect(layer.rowViewer).toBe('GEONODE_DOCUMENTS_ROW_VIEWER');
+            expect(layer.rowViewer).toNotExist();
+            expect(layer.featureInfo).toEqual(DEFAULT_DOCUMENTS_FEATURE_INFO);
             // doc 11 has no extent -> skipped
             expect(layer.features.length).toBe(1);
             expect(layer.features[0].id).toBe(10);

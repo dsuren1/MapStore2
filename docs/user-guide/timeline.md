@@ -5,6 +5,9 @@
 The Timeline is a [MapStore](https://mapstore.geosolutionsgroup.com/mapstore/#/) tool for managing layers with a time dimension.
 It makes possible to observe the layers' evolution over time, to inspect the layer configuration at a specific time instant (or in a time range) and to view different layer configurations time by time dynamically through animations.<br>
 
+!!! Note
+    To query and plot a temporal profile for a specific clicked coordinate on time-enabled WMS coverage layers, see the [Time Series](time-series.md) tool.
+
 !!! Warning
     The Timeline tool currently works only with WMS layers from GeoServer where the [WMTS-Multidim extension](https://docs.geoserver.org/stable/en/user/community/wmts-multidimensional/index.html) is installed (WMS time values in WMS Capabilities is not supported yet). To use the MapStore Timeline at least **GeoServer 2.14.5** is required, but the recommended version is **GeoServer 2.15.2** to have a complete support for all of the features the Timeline tool can provide (e.g. the filter by viewport).
     From now on, the layers that the Timeline can manage will be addressed as *time layers*.
@@ -44,6 +47,8 @@ In order to see a layer in a specific time instant the user can insert a data an
 In order to observe the layers in a finite fixed time interval the user can set a time range through the **Time range** button <img src="../img/button/timeline-range-button.jpg" class="ms-docbutton"/>. A date/time control panel opens to set the range limits either by directly entering values in those cells or by dragging the limits cursors along the histogram time axis, as follows:
 
 <img src="../img/timeline/timeline-current-time-range.jpg" class="ms-docimage"/>
+
+When editing a date or time cell, press **Enter** or move focus out of the cell to apply the value. Empty or invalid values remain editable and are highlighted when you try to apply them. A warning notification explains whether the date or time is invalid, or the start and end dates are in the wrong order. The start of a time range must be before its end. Press **Escape** to discard edits and restore the selected date.
 
 ### Reset timeline
 

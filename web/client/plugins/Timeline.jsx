@@ -24,6 +24,7 @@ import {
 import { createSelector } from 'reselect';
 
 import { setCurrentOffset } from '../actions/dimension';
+import { warning } from '../actions/notifications';
 import { selectPlaybackRange } from '../actions/playback';
 import {
     enableOffset,
@@ -39,12 +40,14 @@ import withResizeSpy from '../components/misc/enhancers/withResizeSpy';
 import Toolbar from '../components/misc/toolbar/Toolbar';
 import InlineDateTimeSelector from '../components/time/InlineDateTimeSelector';
 import { currentTimeSelector, offsetEnabledSelector } from '../selectors/dimension';
+import { getEffectivelyVisibleLayers } from '../selectors/layers';
 import { playbackRangeSelector, statusSelector } from '../selectors/playback';
 import {
     currentTimeRangeSelector,
     isMapSync,
     isVisible,
     rangeSelector,
+    selectedLayerData,
     selectedLayerSelector,
     timelineLayersSelector
 } from '../selectors/timeline';
@@ -103,7 +106,9 @@ const TimelinePlugin = compose(
             rangeSelector,
             (state) => state.timeline?.loader !== undefined,
             selectedLayerSelector,
-            (visible, layers, currentTime, currentTimeRange, offsetEnabled, playbackRange, status, viewRange, timelineIsReady, selectedLayer) => ({
+            selectedLayerData,
+            getEffectivelyVisibleLayers,
+            (visible, layers, currentTime, currentTimeRange, offsetEnabled, playbackRange, status, viewRange, timelineIsReady, selectedLayer, selectedLayerObject, effectivelyVisibleLayers) => ({
                 visible,
                 layers,
                 currentTime,
@@ -113,12 +118,15 @@ const TimelinePlugin = compose(
                 status,
                 viewRange,
                 timelineIsReady,
-                selectedLayer
+                selectedLayer,
+                selectedLayerIsHidden: !!selectedLayerObject
+                    && !effectivelyVisibleLayers.some(({ id }) => id === selectedLayer)
             })
         ), {
             setCurrentTime: selectTime,
             onOffsetEnabled: enableOffset,
             setOffset: setCurrentOffset,
+            onWarning: warning,
             setPlaybackRange: selectPlaybackRange,
             moveRangeTo: onRangeChanged,
             onInit: initTimeline,
@@ -185,6 +193,7 @@ const TimelinePlugin = compose(
         onOffsetEnabled,
         currentTimeRange,
         setOffset,
+        onWarning,
         status,
         viewRange,
         moveRangeTo,
@@ -200,7 +209,8 @@ const TimelinePlugin = compose(
         initialSnap = 'now',
         resetButton,
         reset = () => {},
-        selectedLayer
+        selectedLayer,
+        selectedLayerIsHidden
     }) => {
         useEffect(()=>{
             // update state with configs coming from configuration file like localConfig.json so that can be used as props initializer
@@ -211,6 +221,12 @@ const TimelinePlugin = compose(
 
         const playbackItem = head(items && items.filter(item => item.name === 'playback'));
         const Playback = playbackItem && playbackItem.plugin;
+
+        const notifyInvalidDate = (reason, rangeMessage = 'timeline.errors.invalidDateMessage') => onWarning({
+            title: 'timeline.errors.invalidDateTitle',
+            message: reason === 'range' ? rangeMessage : 'timeline.errors.invalidDateMessage',
+            autoDismiss: 6
+        });
 
         const zoomToCurrent = (time, type, view, offsetRange ) => {
             const shift = moment(view.end).diff(view.start) / 2;
@@ -255,6 +271,8 @@ const TimelinePlugin = compose(
                         tooltip={<Message msgId="timeline.rangeStart"/>}
                         showButtons
                         date={currentTime || currentTimeRange && currentTimeRange.start}
+                        isValidDate={start => !currentTimeRange || isValidOffset(start, currentTimeRange.end)}
+                        onInvalid={reason => notifyInvalidDate(reason, 'timeline.errors.invalidStartDate')}
                         onUpdate={start => (currentTimeRange && isValidOffset(start, currentTimeRange.end) || !currentTimeRange) && status !== "PLAY" && setCurrentTime(start)}
                     />}
                 {offsetEnabled && currentTimeRange
@@ -265,6 +283,8 @@ const TimelinePlugin = compose(
                         onIconClick= {(time, type) => status !== "PLAY" && zoomToCurrent(time, type, viewRange, currentTimeRange)}
                         tooltip={<Message msgId="timeline.rangeEnd"/>}
                         date={currentTimeRange.end}
+                        isValidDate={end => isValidOffset(currentTime, end)}
+                        onInvalid={reason => notifyInvalidDate(reason, 'timeline.errors.invalidEndDate')}
                         showButtons
                         onUpdate={end => status !== "PLAY" && isValidOffset(currentTime, end) && setOffset(end)} />
                     : // show current time if using single time
@@ -275,6 +295,8 @@ const TimelinePlugin = compose(
                         onIconClick= {(time, type) => status !== "PLAY" && zoomToCurrent(time, type, viewRange)}
                         tooltip={<Message msgId="timeline.currentTime"/>}
                         date={currentTime || currentTimeRange && currentTimeRange.start}
+                        isValidDate={start => !currentTimeRange || isValidOffset(start, currentTimeRange.end)}
+                        onInvalid={notifyInvalidDate}
                         onUpdate={start => (currentTimeRange && isValidOffset(start, currentTimeRange.end) || !currentTimeRange) && status !== "PLAY" && setCurrentTime(start)} />}
                 <div className="timeline-plugin-btn-group">
                     <Toolbar
@@ -328,6 +350,12 @@ const TimelinePlugin = compose(
                         tooltip={<Message msgId= {collapsed ? "timeline.expand" : "timeline.collapse"}/>}>
                         <Glyphicon glyph={collapsed ? 'resize-full' : 'resize-small'}/>
                     </Button>
+                    {selectedLayerIsHidden && <Button
+                        className="square-button ms-timeline-visibility-warning"
+                        bsStyle="warning"
+                        tooltip={<Message msgId="timeline.hiddenGuideLayerWarning"/>}>
+                        <Glyphicon glyph="warning-sign"/>
+                    </Button>}
                 </div>
             </div>
             {!timelineIsReady && <div className="timeline-loader">

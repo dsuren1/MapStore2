@@ -14,12 +14,12 @@ import {createSelector} from 'reselect';
 
 import {setControlProperty} from '../actions/controls';
 import {getLayerCapabilities} from '../actions/layerCapabilities';
-import {hideSettings, updateNode, updateSettings, updateSettingsParams, showSettings} from '../actions/layers';
+import {hideSettings, layerNameChangeError, updateNode, updateSettings, updateSettingsParams, showSettings} from '../actions/layers';
 import {toggleStyleEditor} from '../actions/styleeditor';
 import {updateSettingsLifecycle} from "../components/TOC/enhancers/tocItemsSettings";
 import TOCItemsSettings from '../components/TOC/TOCItemsSettings';
 import { activeTabSettingsSelector } from '../selectors/controls';
-import {elementSelector, groupsSelector, layerSettingSelector} from '../selectors/layers';
+import {elementSelector, groupsSelector, layerSettingSelector, layerLoadingByIdSelector} from '../selectors/layers';
 import {currentLocaleLanguageSelector, currentLocaleSelector} from '../selectors/locale';
 import {isLocalizedLayerStylesEnabledSelector} from '../selectors/localizedLayerStyles';
 import {mapLayoutValuesSelector} from '../selectors/maplayout';
@@ -31,7 +31,7 @@ import { createPlugin } from '../utils/PluginsUtils';
 import defaultSettingsTabs from './tocitemssettings/defaultSettingsTabs';
 import { isCesium } from '../selectors/maptype';
 import { showEditableFeatureCheckboxSelector } from "../selectors/map";
-import { isAnnotationLayer } from './Annotations/utils/AnnotationsUtils';
+import { isAnnotationLayer } from '../utils/AnnotationsLayerUtils';
 
 const tocItemsSettingsSelector = createSelector([
     layerSettingSelector,
@@ -44,10 +44,12 @@ const tocItemsSettingsSelector = createSelector([
     elementSelector,
     isLocalizedLayerStylesEnabledSelector,
     isCesium,
-    showEditableFeatureCheckboxSelector
-], (settings, groups, currentLocale, currentLocaleLanguage, dockStyle, isAdmin, activeTab, element, isLocalizedLayerStylesEnabled, isCesiumActive, showFeatureEditOption) => ({
+    showEditableFeatureCheckboxSelector,
+    state => layerLoadingByIdSelector(layerSettingSelector(state).node)(state)
+], (settings, groups, currentLocale, currentLocaleLanguage, dockStyle, isAdmin, activeTab, element, isLocalizedLayerStylesEnabled, isCesiumActive, showFeatureEditOption, elementLoading) => ({
     settings,
     element,
+    elementLoading,
     groups,
     currentLocale,
     currentLocaleLanguage,
@@ -141,6 +143,7 @@ const TOCItemsSettingsPlugin = compose(
         onRetrieveLayerData: getLayerCapabilities,
         onSetTab: setControlProperty.bind(null, 'layersettings', 'activeTab'),
         onUpdateParams: updateSettingsParams,
+        onLayerNameValidationError: layerNameChangeError,
         onToggleStyleEditor: toggleStyleEditor
     }),
     updateSettingsLifecycle,
@@ -168,5 +171,4 @@ export default createPlugin('TOCItemsSettings', {
         }
     }
 });
-
 

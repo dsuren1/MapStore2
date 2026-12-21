@@ -821,6 +821,23 @@ describe('Leaflet layer', () => {
         expect(layer.layer.options.opacity).toBe(0.5);
     });
 
+    it('recreates a wms layer when its URL changes', () => {
+        const options = {
+            type: 'wms',
+            visibility: true,
+            name: 'nurc:Arc_Sample',
+            format: 'image/png',
+            url: 'http://sample.server/geoserver/old-wms'
+        };
+        let component = ReactDOM.render(
+            <LeafLetLayer type="wms" options={options} map={map}/>, document.getElementById("container"));
+        const oldLayer = component.layer;
+        component = ReactDOM.render(
+            <LeafLetLayer type="wms" options={{...options, url: 'http://sample.server/geoserver/new-wms'}} map={map}/>, document.getElementById("container"));
+        expect(component.layer).toNotBe(oldLayer);
+        expect(component.layer._urls[0]).toBe('http://sample.server/geoserver/new-wms');
+    });
+
     it('respects layer ordering', () => {
         var options = {
             "type": "wms",
@@ -880,9 +897,9 @@ describe('Leaflet layer', () => {
             group: "Meteo",
             format: "image/png",
             opacity: 1.0,
-            url: "http://sample.server/geoserver/wms",
+            url: "/geoserver/wms",
             params: {
-                SLD: "http://sample.server/geoserver/rest/sld?test1=aaa"
+                SLD: "/geoserver/rest/sld?test1=aaa"
             }
         };
         setConfigProp('useAuthenticationRules', true);
@@ -916,7 +933,7 @@ describe('Leaflet layer', () => {
         expect(lcount).toBe(1);
 
         expect(layer.layer.wmsParams['ms2-authkey']).toBe("########-####-####-####-###########");
-        expect(layer.layer.wmsParams.SLD).toBe("http://sample.server/geoserver/rest/sld?test1=aaa&ms2-authkey=" + encodeURIComponent("########-####-####-####-###########"));
+        expect(layer.layer.wmsParams.SLD).toBe("/geoserver/rest/sld?test1=aaa&ms2-authkey=" + encodeURIComponent("########-####-####-####-###########"));
     });
     it('test wms security token', () => {
         const options = {
@@ -926,7 +943,7 @@ describe('Leaflet layer', () => {
             group: "Meteo",
             format: "image/png",
             opacity: 1.0,
-            url: "http://sample.server/geoserver/wms"
+            url: "/geoserver/wms"
         };
         setConfigProp('useAuthenticationRules', true);
         setConfigProp('authenticationRules', [
@@ -1121,7 +1138,7 @@ describe('Leaflet layer', () => {
                     'ows:SupportedCRS': 'urn:ogc:def:crs:EPSG::900913'
                 }
             ],
-            url: 'http://sample.server/geoserver/gwc/service/wmts'
+            url: '/geoserver/gwc/service/wmts'
         };
         setConfigProp('useAuthenticationRules', true);
         setConfigProp('authenticationRules', [
@@ -1676,6 +1693,33 @@ describe('Leaflet layer', () => {
             expect(f.getLatLng().lat).toEqual(40.70758763);
             expect(f.getLatLng().lng).toEqual(-74.0104611);
             done();
+        });
+    });
+    it('reloads a wfs layer when its URL changes', (done) => {
+        mockAxios.onGet().reply(200, { ...SAMPLE_FEATURE_COLLECTION, features: [] });
+        const options = {
+            type: 'wfs',
+            visibility: true,
+            url: 'OLD_SAMPLE_URL',
+            name: 'osm:vector_tile'
+        };
+        let firstLoad = true;
+        let layer = ReactDOM.render(<LeafLetLayer
+            type="wfs"
+            options={options}
+            map={map} />, document.getElementById("container"));
+        layer.layer.on('load', () => {
+            if (firstLoad) {
+                firstLoad = false;
+                layer = ReactDOM.render(<LeafLetLayer
+                    type="wfs"
+                    options={{ ...options, url: 'NEW_SAMPLE_URL' }}
+                    map={map} />, document.getElementById("container"));
+            } else {
+                expect(mockAxios.history.get.some(({ url }) => url.includes('OLD_SAMPLE_URL'))).toBeTruthy();
+                expect(mockAxios.history.get.some(({ url }) => url.includes('NEW_SAMPLE_URL'))).toBeTruthy();
+                done();
+            }
         });
     });
     it('test second render wfs layer', (done) => {

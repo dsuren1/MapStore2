@@ -30,7 +30,6 @@ import VectorTileSource from 'ol/source/VectorTile';
 import VectorTileLayer from 'ol/layer/VectorTile';
 
 import { isVectorFormat } from '../../../../utils/VectorTileUtils';
-import { isValidResponse } from '../../../../utils/WMSUtils';
 import { OL_VECTOR_FORMATS, applyStyle } from '../../../../utils/openlayers/VectorTileUtils';
 
 import { proxySource, getWMSURLs, wmsToOpenlayersOptions, toOLAttributions, generateTileGrid } from '../../../../utils/openlayers/WMSUtils';
@@ -56,7 +55,9 @@ const setErrorState = (image) => {
     image.changed();
 };
 
-const loadFunction = (options, headers) => function(image, src) {
+const loadFunction = (options, auth) => function(image, src) {
+    // read at request time, the headers change when the security token is refreshed
+    const headers = auth.headers;
 
     if (failTiles.has(src)) {  // avoids custom reload in cases of tiles that have already returned exceptions
         setErrorState(image);
@@ -67,63 +68,72 @@ const loadFunction = (options, headers) => function(image, src) {
     let img = image.getImage();
     let newSrc = proxySource(options.forceProxy, src);
 
-    if (typeof window.btoa === 'function' && src.length >= (options.maxLengthUrl || getConfigProp('miscSettings')?.maxURLLength || Infinity)) {
-        // GET ALL THE PARAMETERS OUT OF THE SOURCE URL**
+    const isPost = typeof window.btoa === 'function' && src.length >= (options.maxLengthUrl || getConfigProp('miscSettings')?.maxURLLength || Infinity);
+
+    if (!isPost && !headers) {
+        img.addEventListener('error', () => {
+            failTiles.add(src);
+        }, { once: true });
+        img.src = newSrc;
+        return;
+    }
+
+    let requestPromise;
+    if (isPost) {
+        // GET ALL THE PARAMETERS OUT OF THE SOURCE URL
         let [url, ...dataEntries] = src.split("&");
         url = proxySource(options.forceProxy, url);
 
         // SET THE PROPER HEADERS AND FINALLY SEND THE PARAMETERS
-        axios.post(url, "&" + dataEntries.join("&"), {
+        requestPromise = axios.post(url, "&" + dataEntries.join("&"), {
             headers: {
                 "Content-type": "application/x-www-form-urlencoded;charset=utf-8",
                 ...headers
             },
-            responseType: 'arraybuffer'
-        }).then(response => {
-            if (response.status === 200) {
-                const uInt8Array = new Uint8Array(response.data);
-                let i = uInt8Array.length;
-                const binaryString = new Array(i);
-                while (i--) {
-                    binaryString[i] = String.fromCharCode(uInt8Array[i]);
-                }
-                const dataImg = binaryString.join('');
-                const type = response.headers['content-type'];
-                if (type.indexOf('image') === 0) {
-                    img.src = 'data:' + type + ';base64,' + window.btoa(dataImg);
-                }
-            }
-        }).catch(e => {
-            setErrorState(image);
-            failTiles.add(src);
-            console.error(e);
+            responseType: 'blob'
         });
     } else {
-        if (headers) { // case of custom headers is setted in localConfig, example requestsConfigurationRules
-            axios.get(newSrc, {
-                headers,
-                responseType: 'blob'
-            })
-                .then((response) => {
-                    return response.data.type === "text/xml"
-                        ? response.data.text().then(dataText => ({...response, dataText}))
-                        : response;
-                })
-                .then(response => {
-                    if (isValidResponse(response)) { // not contains OGC exception
-                        image.getImage().src = URL.createObjectURL(response.data);
-                    } else {
-                        throw new Error(response.dataText);
-                    }
-                }).catch(errorMessage => {
-                    setErrorState(image);         // set error state for tile and removed from the queue to prevent reloading loops
-                    failTiles.add(src);           // indexing fail url tile to prevent reloading loops
-                    console.error(errorMessage);  // show ogc exception in console for debugging
-                });
-        } else {
-            img.src = newSrc;
-        }
+        // case of custom headers is setted in localConfig, example requestsConfigurationRules
+        requestPromise = axios.get(newSrc, { headers, responseType: 'blob' });
     }
+
+    requestPromise
+        .then(response => {
+            const type = response?.headers?.['content-type'] || response?.data?.type || '';
+
+            if (response?.status !== 200 || !type.startsWith('image/')) {
+                if (typeof response?.data?.text === 'function') {
+                    return response.data.text().then(text => {
+                        throw new Error(text || response?.statusText);
+                    });
+                }
+                throw new Error(typeof response?.data === 'string' ? response.data : response?.statusText);
+            }
+
+            if (img._msBlobUrl) {
+                URL.revokeObjectURL(img._msBlobUrl);
+            }
+            // revoke blob URL once loaded or errored to prevent memory leaks
+            const blobUrl = URL.createObjectURL(response.data);
+            img._msBlobUrl = blobUrl;
+            const revoke = () => {
+                img.removeEventListener('load', revoke);
+                img.removeEventListener('error', revoke);
+                if (img._msBlobUrl === blobUrl) {
+                    img._msBlobUrl = undefined;
+                }
+                URL.revokeObjectURL(blobUrl);
+            };
+            img.addEventListener('load', revoke);
+            img.addEventListener('error', revoke);
+            img.src = blobUrl;
+            return null;
+        })
+        .catch(error => {
+            setErrorState(image); // set error state for tile and removed from the queue to prevent reloading loops
+            failTiles.add(src);   // indexing fail url tile to prevent reloading loops
+            console.error(error); // show ogc exception in console for debugging
+        });
 };
 
 const createLayer = (options, map, mapId) => {
@@ -138,11 +148,11 @@ const createLayer = (options, map, mapId) => {
     }
     const urls = getWMSURLs(isArray(options.url) ? options.url : [options.url]);
     let queryParameters = wmsToOpenlayersOptions(options) || {};
-    queryParameters = addAuthenticationParameter(urls[0] || '', queryParameters, options.securityToken, options.security?.sourceId);
-    const headers = getAuthenticationHeaders(urls[0], options.securityToken, options.security);
+    queryParameters = addAuthenticationParameter(urls, queryParameters, options.securityToken, options.security?.sourceId);
+    const auth = { headers: getAuthenticationHeaders(urls, options.securityToken, options.security) };
     const vectorFormat = isVectorFormat(options.format);
     if (options.singleTile && !vectorFormat) {
-        return new ImageLayer({
+        const imageLayer = new ImageLayer({
             msId: options.id,
             opacity: options.opacity !== undefined ? options.opacity : 1,
             visible: options.visibility !== false,
@@ -155,9 +165,11 @@ const createLayer = (options, map, mapId) => {
                 attributions: toOLAttributions(options.credits),
                 params: queryParameters,
                 ratio: options.ratio || 1,
-                imageLoadFunction: loadFunction(options, headers)
+                imageLoadFunction: loadFunction(options, auth)
             })
         });
+        imageLayer.set('auth', auth);
+        return imageLayer;
     }
     const sourceOptions = {
         attributions: toOLAttributions(options.credits),
@@ -165,7 +177,8 @@ const createLayer = (options, map, mapId) => {
         crossOrigin: options.crossOrigin,
         params: queryParameters,
         tileGrid: generateTileGrid(options, map),
-        tileLoadFunction: loadFunction(options, headers)
+        tileLoadFunction: loadFunction(options, auth),
+        transition: options.transition ?? 0
     };
 
     const wmsSource = new TileWMS({ ...sourceOptions });
@@ -175,7 +188,8 @@ const createLayer = (options, map, mapId) => {
         visible: options.visibility !== false,
         zIndex: options.zIndex,
         minResolution: options.minResolution,
-        maxResolution: options.maxResolution
+        maxResolution: options.maxResolution,
+        preload: options.preload ?? 0
     };
     let layer;
     if (vectorFormat) {
@@ -197,6 +211,7 @@ const createLayer = (options, map, mapId) => {
         });
     }
     layer.set('map', map);
+    layer.set('auth', auth);
     if (vectorFormat) {
         layer.set('wmsSource', wmsSource);
         if (options.vectorStyle) {
@@ -206,10 +221,30 @@ const createLayer = (options, map, mapId) => {
     return layer;
 };
 
+/**
+ * A new security token needs a new layer only when it ends up in the request parameters (e.g. authkey).
+ * When it is sent through headers the layer is kept, the load function reads the headers for each request.
+ */
+const securityTokenNeedsNewLayer = (oldOptions, newOptions) => {
+    if (oldOptions.securityToken === newOptions.securityToken) {
+        return false;
+    }
+    if (!oldOptions.securityToken || !newOptions.securityToken || newOptions.useForElevation) {
+        return true;
+    }
+    const urls = getWMSURLs(isArray(newOptions.url) ? newOptions.url : [newOptions.url]);
+    const sourceId = newOptions.security?.sourceId;
+    return !isEqual(
+        addAuthenticationParameter(urls, {}, oldOptions.securityToken, sourceId),
+        addAuthenticationParameter(urls, {}, newOptions.securityToken, sourceId)
+    );
+};
+
 const mustCreateNewLayer = (oldOptions, newOptions) => {
     return (oldOptions.singleTile !== newOptions.singleTile
+        || !isEqual(oldOptions.url, newOptions.url)
         || oldOptions.cropToProjectionExtent !== newOptions.cropToProjectionExtent
-        || oldOptions.securityToken !== newOptions.securityToken
+        || securityTokenNeedsNewLayer(oldOptions, newOptions)
         || oldOptions.ratio !== newOptions.ratio
         // no way to remove attribution when credits are removed, so have re-create the layer is needed. Seems to be solved in OL v5.3.0, due to the ol commit 9b8232f65b391d5d381d7a99a7cd070fc36696e9 (https://github.com/openlayers/openlayers/pull/7329)
         || oldOptions.credits !== newOptions.credits && !newOptions.credits
@@ -233,6 +268,10 @@ Layers.registerType('wms', {
         if (mustCreateNewLayer(oldOptions, newOptions)) {
             // TODO: do we need to clean anything before re-creating stuff from scratch?
             return createLayer(newOptions, map);
+        }
+        if (oldOptions.securityToken !== newOptions.securityToken && layer.get('auth')) {
+            const urls = getWMSURLs(isArray(newOptions.url) ? newOptions.url : [newOptions.url]);
+            layer.get('auth').headers = getAuthenticationHeaders(urls, newOptions.securityToken, newOptions.security);
         }
         let needsRefresh = false;
         if (newIsVector && newOptions.vectorStyle && !isEqual(newOptions.vectorStyle, oldOptions.vectorStyle || {})) {
@@ -302,8 +341,6 @@ Layers.registerType('wms', {
             const attempts = windowExpired ? 1 : prev.attempts + 1;
             loadingErrorRefreshState.set(newOptions.id, { attempts, windowStart: windowExpired ? now : prev.windowStart });
             if (attempts <= MAX_LOADING_ERROR_REFRESH_ATTEMPTS) {
-                // Clear tile cache before refresh to avoid showing old broken tiles
-                wmsSource?.tileCache?.pruneExceptNewestZ?.();
                 wmsSource?.refresh();
             }
         }
@@ -314,10 +351,6 @@ Layers.registerType('wms', {
             layer.setMaxResolution(newOptions.maxResolution === undefined ? Infinity : newOptions.maxResolution);
         }
         if (needsRefresh) {
-            // forces tile cache drop
-            // this prevents old cached tiles at lower zoom levels to be
-            // rendered during new params load
-            wmsSource?.tileCache?.pruneExceptNewestZ?.();
             if (vectorSource) {
                 vectorSource.clear();
                 vectorSource.refresh();
